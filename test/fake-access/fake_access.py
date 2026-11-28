@@ -1,10 +1,10 @@
-"""App minecraft-access finta, per le prove del plugin (solo libreria standard, piu' bcrypt se c'e').
+"""Fake minecraft-access app for testing the plugin (standard library only, plus bcrypt if available).
 
-Implementa il contratto del README (base /api/gate/v1, token Bearer) con lo stato in memoria, e qualche endpoint
-/test/... per pilotare le prove (approvare, bannare, riservare, mettere comandi in coda, simulare l'app giu').
-E' anche un riferimento eseguibile del contratto per chi scrive l'app vera.
+Implements the README contract (base /api/gate/v1, Bearer token) with in-memory state, plus a few /test/...
+endpoints to drive the tests (approve, ban, reserve, queue commands, simulate the app being down).
+It is also an executable reference of the contract for whoever writes the real app.
 
-    MC_PLUGIN_TOKEN=... python3 -I fake_access.py [porta]
+    MC_PLUGIN_TOKEN=... python3 -I fake_access.py [port]
 """
 import json
 import os
@@ -16,13 +16,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 try:
     import bcrypt
-except ImportError:  # senza bcrypt si possono usare solo hash gia' fatti
+except ImportError:  # without bcrypt only ready-made hashes can be used
     bcrypt = None
 
 TOKEN = os.environ["MC_PLUGIN_TOKEN"]
 LOCK = threading.Lock()
-players = {}       # nome minuscolo -> {name, state, kind, password: {hash, version} | None, rev}
-reserved = set()   # nomi minuscoli
+players = {}       # lowercase name -> {name, state, kind, password: {hash, version} | None, rev}
+reserved = set()   # lowercase names
 commands = []      # {id, action, target, args}
 results = {}       # id -> {ok, message}
 events = []
@@ -70,7 +70,7 @@ class H(BaseHTTPRequestHandler):
             self.reply(401, {"error": "token"})
             return False
         if time.time() < down_until and not urlparse(self.path).path.startswith("/test/"):
-            self.reply(503, {"error": "giu'"})
+            self.reply(503, {"error": "down"})
             return False
         return True
 
@@ -116,7 +116,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/gate/v1/events":
                 events.extend(b.get("events", []))
                 return self.reply(204)
-            if u.path == "/test/approve":   # {name, kind, password?} password in chiaro: la hasha l'app
+            if u.path == "/test/approve":   # {name, kind, password?} plain password: the app hashes it
                 pw = None
                 if b.get("password"):
                     old = players.get(b["name"].lower(), {}).get("password") or {"version": 0}

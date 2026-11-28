@@ -2,6 +2,7 @@
 
 ## 1.0.0
 
-Prima versione: whitelist da minecraft-access con copia locale, limbo d'attesa con link firmato, limiti per
-indirizzo e raffiche, approvazione con spostamento in lobby o /login, password BCrypt in LibreLogin via API, nomi
-riservati, stato dei mondi, comandi del pannello (sveglia, dormi, kick, ban, backup, operatore), eventi di sicurezza.
+First version: whitelist from minecraft-access with a local copy, waiting room with a signed link, per-address
+limits and bursts, approval with a move to the lobby or /login, BCrypt passwords written to LibreLogin through its
+API, reserved names, world status, panel commands (wake, sleep, kick, ban, backup, operator), security events.
+Player messages in English with an Italian translation.

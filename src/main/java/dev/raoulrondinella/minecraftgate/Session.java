@@ -5,14 +5,14 @@ import com.velocitypowered.api.scheduler.ScheduledTask;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Un giocatore connesso al proxy. pending = nel limbo d'attesa, nessun mondo. */
+/** A player connected to the proxy. pending = in the waiting room, no worlds. */
 final class Session {
     final UUID uuid;
     final String name;
     final String ipKey;
     final String net;
     final boolean premium;
-    /** quando LibreLogin ha visto il nome (PreLogin): le righe che crea da li' in poi sono di questa connessione */
+    /** when LibreLogin saw the name (PreLogin): rows it creates from then on belong to this connection */
     final Instant seenAt;
     final Instant joinedAt;
     volatile boolean pending;

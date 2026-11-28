@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.raoulrondinella"
-// La versione la decide il tag della release (v1.2.3 -> 1.2.3), in locale resta "dev".
+// The release tag sets the version (v1.2.3 -> 1.2.3); local builds are "dev".
 version = (findProperty("gateVersion") as String?) ?: "dev"
 
 java {
@@ -13,8 +13,8 @@ java {
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
-    // LibreLogin non pubblica l'API su un repo Maven: si compila contro il jar di Modrinth, a versione fissa
-    // (lo stesso che gira nel proxy). Solo compileOnly: nel jar del plugin non entra.
+    // LibreLogin does not publish its API to a Maven repo: compile against the pinned Modrinth jar (the same one the
+    // proxy runs). compileOnly: it does not end up in the plugin jar.
     ivy {
         url = uri("https://cdn.modrinth.com/data/")
         patternLayout { artifact("[organisation]/versions/[revision]/[module].[ext]") }
@@ -31,7 +31,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("com.google.code.gson:gson:2.14.0")
-    // solo per provare che gli hash convertiti li verifica la stessa libreria che usa LibreLogin (BCrypt-2A)
+    // only to prove that converted hashes verify with the same library LibreLogin uses (BCrypt-2A)
     testImplementation("at.favre.lib:bcrypt:0.10.2")
 }
 

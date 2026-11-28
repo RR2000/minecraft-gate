@@ -28,8 +28,8 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * Comandi del pannello dalla coda dell'app (GET /commands), uno alla volta su un thread a parte, esito con
- * POST /commands/{id}. Docker solo inspect/start/stop dei container minecraft-*; operatore e salvataggi via RCON.
+ * Panel commands from the app's queue (GET /commands), one at a time on a separate thread, result sent with
+ * POST /commands/{id}. Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
  */
 final class AdminCommands {
     private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -46,12 +46,12 @@ final class AdminCommands {
     private final WhitelistCache cache;
     private final Path opsFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "minecraft-gate-comandi");
+        Thread t = new Thread(r, "minecraft-gate-commands");
         t.setDaemon(true);
         return t;
     });
     private final Set<String> seen = Collections.synchronizedSet(new LinkedHashSet<>());
-    /** operatore da applicare ai mondi spenti quando si svegliano: mondo -> nome -> si'/no */
+    /** operator changes for sleeping worlds, applied when they wake up: world -> name -> yes/no */
     private final Map<String, Map<String, Boolean>> pendingOps = new LinkedHashMap<>();
 
     AdminCommands(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
@@ -63,17 +63,17 @@ final class AdminCommands {
         this.client = client;
         this.gate = gate;
         this.cache = cache;
-        this.opsFile = dataDir.resolve("operatori-da-applicare.json");
+        this.opsFile = dataDir.resolve("pending-ops.json");
         loadOps();
     }
 
-    /** Chiede la coda all'app e mette in fila i comandi nuovi. */
+    /** Asks the app for the queue and schedules the new commands. */
     void pollOnce() {
         List<Api.Command> list;
         try {
             list = client.commands();
         } catch (IOException | RuntimeException e) {
-            return; // l'app giu' la segnala gia' la sync
+            return; // the sync already reports the app being down
         }
         for (Api.Command c : list) {
             if (c.id() == null || !seen.add(c.id())) {
@@ -91,7 +91,7 @@ final class AdminCommands {
                 } catch (IOException | RuntimeException e) {
                     o = new Outcome(false, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 }
-                log.info("comando {} {}: {}", c.action(), o.ok() ? "ok" : "fallito", o.message());
+                log.info("command {} {}: {}", c.action(), o.ok() ? "ok" : "failed", o.message());
                 report(c.id(), o);
             });
         }
@@ -111,8 +111,8 @@ final class AdminCommands {
                 }
             }
         }
-        // esito non consegnato: l'id resta in "seen", il comando non si ripete
-        log.warn("esito di un comando non consegnato all'app");
+        // result not delivered: the id stays in "seen", the command is not repeated
+        log.warn("command result not delivered to the app");
     }
 
     Outcome run(Api.Command c) throws IOException {
@@ -123,48 +123,48 @@ final class AdminCommands {
             case "wake" -> {
                 world(target);
                 runtime.start(target);
-                yield new Outcome(true, target + " acceso");
+                yield new Outcome(true, target + " started");
             }
             case "sleep" -> {
                 world(target);
                 server.getServer(target).ifPresent(this::sendToLobby);
                 runtime.stop(target);
-                yield new Outcome(true, target + " spento");
+                yield new Outcome(true, target + " stopped");
             }
             case "kick" -> {
                 player(target);
                 boolean online = gate.kick(target, Messages.kicked(str(args, "reason")));
-                yield new Outcome(online, online ? "disconnesso" : "non e' connesso");
+                yield new Outcome(online, online ? "disconnected" : "not connected");
             }
             case "ban" -> {
                 player(target);
                 cache.put(new Api.Player(target, Api.BANNED, null, null));
                 cache.saveIfDirty();
                 boolean online = gate.kick(target, Messages.banned());
-                yield new Outcome(true, online ? "bannato e disconnesso" : "bannato");
+                yield new Outcome(true, online ? "banned and disconnected" : "banned");
             }
             case "op" -> {
                 player(target);
                 JsonElement v = args.get("value");
                 if (v == null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isBoolean()) {
-                    throw new IOException("args.value (true/false) mancante");
+                    throw new IOException("args.value (true/false) missing");
                 }
                 yield op(target, v.getAsBoolean(), str(args, "world"));
             }
             case "backup" -> backup(target);
-            default -> throw new IOException("azione sconosciuta");
+            default -> throw new IOException("unknown action");
         };
     }
 
     private void world(String w) throws IOException {
         if (w == null || !cfg.worlds().contains(w)) {
-            throw new IOException("mondo sconosciuto");
+            throw new IOException("unknown world");
         }
     }
 
     private static void player(String n) throws IOException {
         if (n == null || !PLAYER.matcher(n).matches()) {
-            throw new IOException("nome non valido");
+            throw new IOException("invalid name");
         }
     }
 
@@ -177,20 +177,20 @@ final class AdminCommands {
         Optional<RegisteredServer> lobby = server.getServer(cfg.lobbyServer());
         List<java.util.concurrent.CompletableFuture<?>> moves = new ArrayList<>();
         for (Player p : rs.getPlayersConnected()) {
-            p.sendMessage(Messages.worldStopping());
+            p.sendMessage(Messages.worldStopping(p));
             lobby.ifPresent(l -> moves.add(p.createConnectionRequest(l).connect()));
         }
         try {
             java.util.concurrent.CompletableFuture.allOf(moves.toArray(java.util.concurrent.CompletableFuture[]::new))
                     .get(10, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception e) {
-            // chi non si sposta viene disconnesso dallo stop
+            // whoever does not move is disconnected by the stop
         }
     }
 
     private String rcon(String world, String command) throws IOException {
         if (cfg.rconPassword() == null) {
-            throw new IOException("MC_RCON_PASSWORD non impostata");
+            throw new IOException("MC_RCON_PASSWORD not set");
         }
         return Rcon.command(cfg.containerPrefix() + world, cfg.rconPort(), cfg.rconPassword(), command);
     }
@@ -209,7 +209,7 @@ final class AdminCommands {
                     now.add(w);
                     continue;
                 } catch (IOException e) {
-                    // acceso ma non ancora pronto: al prossimo "online"
+                    // running but not ready yet: on the next "online"
                 }
             }
             synchronized (pendingOps) {
@@ -218,11 +218,11 @@ final class AdminCommands {
             later.add(w);
         }
         saveOps();
-        return new Outcome(true, (value ? "operatore" : "non operatore") + "; subito: " + String.join(", ", now)
-                + (later.isEmpty() ? "" : "; al risveglio: " + String.join(", ", later)));
+        return new Outcome(true, (value ? "operator" : "not operator") + "; now: " + String.join(", ", now)
+                + (later.isEmpty() ? "" : "; on wake-up: " + String.join(", ", later)));
     }
 
-    /** Chiamato quando un mondo risponde al ping: applica gli operatori rimasti in sospeso. */
+    /** Called when a world answers the ping: applies the pending operator changes. */
     void onWorldOnline(String world) {
         Map<String, Boolean> todo;
         synchronized (pendingOps) {
@@ -251,7 +251,7 @@ final class AdminCommands {
                 }
             }
             saveOps();
-            log.info("operatori in sospeso applicati su {}", world);
+            log.info("pending operator changes applied on {}", world);
         });
     }
 
@@ -269,21 +269,21 @@ final class AdminCommands {
                         rcon(w, "save-all flush");
                         flushed.add(w);
                     } catch (IOException e) {
-                        log.warn("salvataggio prima del backup non riuscito su {}", w);
+                        log.warn("save before backup failed on {}", w);
                     }
                 }
             }
         }
         try {
             int code = runtime.runJob(cfg.backupContainer(), cfg.backupTimeout());
-            return new Outcome(code == 0, "backup finito, uscita " + code
-                    + (flushed.isEmpty() ? "" : "; mondi accesi salvati prima: " + String.join(", ", flushed)));
+            return new Outcome(code == 0, "backup finished, exit code " + code
+                    + (flushed.isEmpty() ? "" : "; running worlds saved first: " + String.join(", ", flushed)));
         } finally {
             for (String w : flushed) {
                 try {
                     rcon(w, "save-on");
                 } catch (IOException e) {
-                    log.warn("save-on non riuscito su {}: da rifare a mano", w);
+                    log.warn("save-on failed on {}: run it by hand", w);
                 }
             }
         }
@@ -299,7 +299,7 @@ final class AdminCommands {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            log.warn("operatori in sospeso illeggibili: ignorati");
+            log.warn("unreadable pending operator changes: ignored");
         }
     }
 
@@ -311,7 +311,7 @@ final class AdminCommands {
             }
             Files.writeString(opsFile, json, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            log.warn("operatori in sospeso non salvati: {}", e.getMessage());
+            log.warn("pending operator changes not saved: {}", e.getMessage());
         }
     }
 

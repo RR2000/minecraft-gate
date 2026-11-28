@@ -9,8 +9,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Limiti per indirizzo (chiave da {@link Net#limitKey}), solo in memoria:
- * giocatori in attesa contemporanei (per indirizzo e in totale), link all'ora, raffiche di tentativi d'ingresso.
+ * Per-address limits (key from {@link Net#limitKey}), in memory only:
+ * concurrent waiting players (per address and in total), links per hour, bursts of join attempts.
  */
 public final class Limits {
     public enum Burst { NONE, STARTED, BLOCKED }
@@ -31,7 +31,7 @@ public final class Limits {
         this.clock = clock;
     }
 
-    /** Un posto nel limbo d'attesa: false se l'indirizzo o il totale sono al massimo. */
+    /** A place in the waiting room: false if the address or the total is at the maximum. */
     public synchronized boolean enterPending(String ip) {
         int n = pending.getOrDefault(ip, 0);
         if (n >= s.pendingPerIp() || pendingTotal >= s.pendingTotal()) {
@@ -59,7 +59,7 @@ public final class Limits {
         return pendingTotal;
     }
 
-    /** Un link in piu' per l'indirizzo nell'ultima ora: false (e non conta) se e' al massimo. */
+    /** One more link for the address in the last hour: false (and not counted) when at the maximum. */
     public synchronized boolean issueLink(String ip) {
         Instant now = clock.instant();
         Deque<Instant> q = links.computeIfAbsent(ip, k -> new ArrayDeque<>());
@@ -72,8 +72,8 @@ public final class Limits {
     }
 
     /**
-     * Un tentativo d'ingresso. STARTED la prima volta che l'indirizzo supera la soglia (da riportare all'app),
-     * BLOCKED finche' dura il blocco, NONE altrimenti.
+     * A join attempt. STARTED the first time the address goes over the threshold (to report to the app),
+     * BLOCKED while the block lasts, NONE otherwise.
      */
     public synchronized Burst attempt(String ip) {
         Instant now = clock.instant();
@@ -95,7 +95,7 @@ public final class Limits {
         return Burst.NONE;
     }
 
-    /** Pulizia periodica delle code vuote o scadute. */
+    /** Periodic cleanup of empty or expired queues. */
     public synchronized void sweep() {
         Instant now = clock.instant();
         links.values().forEach(q -> trim(q, now.minus(Duration.ofHours(1))));

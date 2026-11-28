@@ -1,105 +1,146 @@
 package dev.raoulrondinella.minecraftgate;
 
+import com.velocitypowered.api.proxy.Player;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
-/** Testi in gioco (italiano, con una riga in inglese dove serve a chi non parla italiano). */
+import java.util.Locale;
+
+/**
+ * Texts shown to players. English is the base; Italian is the translation, picked from the client's locale in chat.
+ * Disconnect screens before login is complete (the client has not sent its locale yet) show English and then the
+ * Italian line.
+ */
 final class Messages {
     private static final MiniMessage MM = MiniMessage.miniMessage();
     static final String SITE = "minecraft.raoulrondinella.dev";
 
     private Messages() {}
 
+    static boolean italian(Player p) {
+        Locale l = p.getEffectiveLocale();
+        return l != null && "it".equals(l.getLanguage());
+    }
+
     private static Component mm(String s) {
         return MM.deserialize(s);
     }
 
-    static Component link(String url, long minutesLeft) {
-        return MM.deserialize("""
-                <yellow>Il tuo nome non e' ancora attivo su ferraglia.</yellow>
-                <click:open_url:'<url>'><hover:show_text:'<url>'><aqua><b><u>>> Clicca qui per chiedere l'accesso <<</u></b></aqua></hover></click>
-                <gray>Il link vale 15 minuti. Puoi restare qui ancora <white><min></white> min: se la richiesta viene approvata \
-                ti sposto io. Puoi anche uscire e rientrare dopo l'approvazione.</gray>
-                <dark_gray>(EN: click the link to request access, then wait here or come back once approved)</dark_gray>""",
-                Placeholder.unparsed("url", url), Placeholder.unparsed("min", Long.toString(minutesLeft)));
+    /** English, then the Italian translation in gray (screens shown before the locale is known). */
+    private static Component both(String en, String it) {
+        return mm(en + "\n\n<gray>" + it + "</gray>");
     }
 
+    // ---- chat in the waiting room
+
+    static Component link(Player p, String url, long minutesLeft) {
+        String en = """
+                <yellow>Your name is not active on ferraglia yet.</yellow>
+                <link>
+                <gray>The link is valid for 15 minutes. You can wait here for <white><min></white> more min: if the request \
+                is approved I will move you. You can also leave and come back once approved.</gray>""";
+        String it = """
+                <yellow>Il tuo nome non e' ancora attivo su ferraglia.</yellow>
+                <link>
+                <gray>Il link vale 15 minuti. Puoi restare qui ancora <white><min></white> min: se la richiesta viene \
+                approvata ti sposto io. Puoi anche uscire e rientrare dopo l'approvazione.</gray>""";
+        Component link = Component.text(italian(p) ? ">> Clicca qui per chiedere l'accesso <<" : ">> Click here to request access <<",
+                        NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(url))
+                .hoverEvent(HoverEvent.showText(Component.text(url)));
+        return MM.deserialize(italian(p) ? it : en, Placeholder.component("link", link),
+                Placeholder.unparsed("min", Long.toString(minutesLeft)));
+    }
+
+    static Component waitingNoWorlds(Player p) {
+        return mm(italian(p)
+                ? "<yellow>Sei in attesa di approvazione: i mondi si aprono quando la richiesta e' approvata.</yellow>"
+                : "<yellow>You are waiting for approval: the worlds open once your request is approved.</yellow>");
+    }
+
+    static Component approvedPremium(Player p) {
+        return mm(italian(p) ? "<green><b>Approvato, benvenuto!</b></green>" : "<green><b>Approved, welcome!</b></green>");
+    }
+
+    static Component approvedOffline(Player p) {
+        return mm(italian(p)
+                ? "<green><b>Approvato!</b></green> <yellow>Scrivi <aqua>/login <la password che hai scelto></aqua></yellow>"
+                : "<green><b>Approved!</b></green> <yellow>Type <aqua>/login <the password you chose></aqua></yellow>");
+    }
+
+    static Component worldStopping(Player p) {
+        return mm(italian(p) ? "<yellow>Il mondo va a dormire: ti riporto in lobby.</yellow>"
+                : "<yellow>This world is going to sleep: taking you back to the lobby.</yellow>");
+    }
+
+    // ---- disconnect screens
+
     static Component waitTimeout() {
-        return mm("<yellow>Tempo d'attesa finito (5 minuti).</yellow>\n<gray>Se hai aperto il link, rientra quando la "
-                + "richiesta e' approvata. Altrimenti rientra per averne uno nuovo.</gray>\n<aqua>" + SITE + "</aqua>");
+        return both("<yellow>Waiting time is over (5 minutes).</yellow>\nIf you opened the link, come back once the "
+                        + "request is approved. Otherwise join again to get a new link.\n<aqua>" + SITE + "</aqua>",
+                "Tempo d'attesa finito. Se hai aperto il link, rientra quando la richiesta e' approvata; altrimenti "
+                        + "rientra per averne uno nuovo.");
     }
 
     static Component reserved() {
-        return mm("<yellow>Questo nome e' riservato a un giocatore di ferraglia.</yellow>\n<gray>Se e' il tuo, "
-                + "rivendicalo da</gray> <aqua>" + SITE + "</aqua>\n<dark_gray>(EN: this name is reserved)</dark_gray>");
+        return both("<yellow>This name is reserved for a ferraglia player.</yellow>\nIf it is yours, claim it at "
+                        + "<aqua>" + SITE + "</aqua>",
+                "Questo nome e' riservato a un giocatore di ferraglia: se e' il tuo, rivendicalo dal sito.");
     }
 
     static Component banned() {
-        return mm("<red>Non puoi entrare su ferraglia.</red>");
+        return both("<red>You cannot join ferraglia.</red>", "Non puoi entrare su ferraglia.");
     }
 
     static Component tooMany() {
-        return mm("<yellow>Troppe richieste da questa rete.</yellow>\n<gray>Riprova piu' tardi.</gray>\n"
-                + "<dark_gray>(EN: too many requests from your network, try again later)</dark_gray>");
+        return both("<yellow>Too many requests from your network.</yellow>\nTry again later.",
+                "Troppe richieste da questa rete: riprova piu' tardi.");
     }
 
     static Component burst() {
-        return mm("<yellow>Troppi tentativi.</yellow>\n<gray>Riprova tra qualche minuto.</gray>");
+        return both("<yellow>Too many attempts.</yellow>\nTry again in a few minutes.",
+                "Troppi tentativi: riprova tra qualche minuto.");
     }
 
     static Component closed() {
-        return mm("<yellow>Ingresso in manutenzione.</yellow>\n<gray>Riprova piu' tardi.</gray>");
+        return both("<yellow>Joining is under maintenance.</yellow>\nTry again later.",
+                "Ingresso in manutenzione: riprova piu' tardi.");
     }
 
     static Component needsPremium() {
-        return mm("<yellow>Questo nome e' registrato come account originale (Mojang).</yellow>\n"
-                + "<gray>Entra con l'account vero.</gray>");
+        return both("<yellow>This name is registered as an original (Mojang) account.</yellow>\nJoin with that account.",
+                "Questo nome e' registrato come account originale (Mojang): entra con l'account vero.");
     }
 
     static Component needsOffline() {
-        return mm("<yellow>Questo nome e' registrato come account offline su ferraglia.</yellow>\n"
-                + "<gray>Se e' il tuo e ora hai un account originale, scrivilo da</gray> <aqua>" + SITE + "</aqua>");
-    }
-
-    static Component waitingNoWorlds() {
-        return mm("<yellow>Sei in attesa di approvazione: i mondi si aprono quando la richiesta e' approvata.</yellow>");
-    }
-
-    static Component approvedPremium() {
-        return mm("<green><b>Approvato, benvenuto!</b></green>");
-    }
-
-    static Component approvedOffline() {
-        return mm("<green><b>Approvato!</b></green> <yellow>Scrivi <aqua>/login <la password che hai scelto></aqua></yellow>");
+        return both("<yellow>This name is registered as an offline account on ferraglia.</yellow>\nIf it is yours and "
+                        + "you now own the original account, write to us from <aqua>" + SITE + "</aqua>",
+                "Questo nome e' registrato come account offline su ferraglia: se e' tuo e ora hai l'account originale, "
+                        + "scrivilo dal sito.");
     }
 
     static Component approvedOtherKind() {
-        return mm("<yellow>Richiesta approvata, ma per un tipo di account diverso da quello con cui sei entrato.</yellow>\n"
-                + "<gray>Rientra con l'account giusto.</gray>");
+        return both("<yellow>Your request was approved, but for a different account type than the one you joined "
+                        + "with.</yellow>\nJoin again with the right account.",
+                "Richiesta approvata, ma per un tipo di account diverso: rientra con l'account giusto.");
     }
 
     static Component revoked() {
-        return mm("<yellow>Il tuo accesso a ferraglia e' stato sospeso.</yellow>");
+        return both("<yellow>Your access to ferraglia has been suspended.</yellow>",
+                "Il tuo accesso a ferraglia e' stato sospeso.");
     }
 
     static Component kicked(String reason) {
-        return reason == null || reason.isBlank()
-                ? mm("<yellow>Sei stato disconnesso da un amministratore.</yellow>")
-                : MM.deserialize("<yellow>Sei stato disconnesso da un amministratore:</yellow> <white><r></white>",
-                        Placeholder.unparsed("r", reason));
-    }
-
-    static Component waking(String world) {
-        return MM.deserialize("<yellow>Sveglio <white><w></white>: ci vuole circa un minuto, resta qui.</yellow>",
-                Placeholder.unparsed("w", world));
-    }
-
-    static Component wakeFailed(String world) {
-        return MM.deserialize("<red><w> non si e' svegliato. Riprova tra poco.</red>", Placeholder.unparsed("w", world));
-    }
-
-    static Component worldStopping() {
-        return mm("<yellow>Il mondo va a dormire: ti riporto in lobby.</yellow>");
+        if (reason == null || reason.isBlank()) {
+            return both("<yellow>You were disconnected by an administrator.</yellow>",
+                    "Sei stato disconnesso da un amministratore.");
+        }
+        return MM.deserialize("<yellow>You were disconnected by an administrator:</yellow> <white><r></white>\n\n"
+                + "<gray>Sei stato disconnesso da un amministratore.</gray>", Placeholder.unparsed("r", reason));
     }
 }

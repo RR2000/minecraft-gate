@@ -12,8 +12,8 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Tutta la configurazione da variabili d'ambiente del container del proxy (README, "Configurazione").
- * Segreti: NOME oppure NOME_FILE (percorso di un file, per i secret di Docker). Mai loggati.
+ * All configuration comes from environment variables of the proxy container (README, "Configuration").
+ * Secrets: NAME or NAME_FILE (path of a file, for Docker secrets). Never logged.
  */
 public record GateConfig(
         String appUrl, Duration appTimeout, Duration syncEvery, Duration worldsEvery,
@@ -25,7 +25,7 @@ public record GateConfig(
         int rconPort,
         String pluginToken, String linkKey, String rconPassword) {
 
-    /** Variabili e default, in ordine: e' anche la tabella del README. */
+    /** Variables and defaults, in order: the same table as the README. */
     public static final Map<String, String> DEFAULTS = new LinkedHashMap<>();
 
     static {
@@ -35,13 +35,13 @@ public record GateConfig(
         DEFAULTS.put("MC_GATE_WORLDS_SECONDS", "30");
         DEFAULTS.put("MC_GATE_LINK_BASE", "https://minecraft.raoulrondinella.dev/c/");
         DEFAULTS.put("MC_GATE_LINK_MINUTES", "15");
-        DEFAULTS.put("MC_GATE_WAIT_SERVER", "attesa");
+        DEFAULTS.put("MC_GATE_WAIT_SERVER", "waiting");
         DEFAULTS.put("MC_GATE_LOBBY_SERVER", "lobby");
         DEFAULTS.put("MC_GATE_WAIT_MINUTES", "5");
         DEFAULTS.put("MC_GATE_WAIT_PER_IP", "2");
         DEFAULTS.put("MC_GATE_WAIT_TOTAL", "10");
         DEFAULTS.put("MC_GATE_LINKS_PER_IP_HOUR", "5");
-        DEFAULTS.put("MC_GATE_BURST_ATTEMPTS", "20");
+        DEFAULTS.put("MC_GATE_BURST_ATTEMPTS", "10");
         DEFAULTS.put("MC_GATE_BURST_WINDOW_SECONDS", "60");
         DEFAULTS.put("MC_GATE_BURST_BLOCK_MINUTES", "10");
         DEFAULTS.put("MC_GATE_WORLDS", "sbambapuncs,val-di-susa,beirut,vecchia-lobby,raoul-server,small-pps");
@@ -61,7 +61,7 @@ public record GateConfig(
             try {
                 return Long.parseLong(get.apply(k));
             } catch (NumberFormatException e) {
-                throw new IllegalArgumentException(k + " non e' un numero");
+                throw new IllegalArgumentException(k + " is not a number");
             }
         };
         return new GateConfig(
@@ -104,14 +104,14 @@ public record GateConfig(
         return null;
     }
 
-    /** Cosa manca per partire (vuoto = tutto ok). Senza token o chiave l'ingresso resta chiuso. */
+    /** What is missing to start (empty = all good). Without token or key joining stays closed. */
     public List<String> missing() {
         List<String> m = new java.util.ArrayList<>();
         if (pluginToken == null) {
             m.add("MC_PLUGIN_TOKEN");
         }
         if (linkKey == null || linkKey.length() < 32) {
-            m.add("MC_LINK_KEY (almeno 32 caratteri)");
+            m.add("MC_LINK_KEY (at least 32 characters)");
         }
         return m;
     }

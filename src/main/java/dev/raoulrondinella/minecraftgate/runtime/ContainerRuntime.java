@@ -7,9 +7,9 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Accende e spegne i container minecraft-&lt;mondo&gt; (e il lavoro di backup) tramite il socket-proxy:
- * solo GET containers/minecraft-.../json e POST containers/minecraft-.../(start|stop). Niente exec, niente swarm:
- * vale uguale su Unraid e su un progetto Compose.
+ * Starts and stops the minecraft-&lt;world&gt; containers (and the backup job) through the socket-proxy:
+ * only GET containers/minecraft-.../json and POST containers/minecraft-.../(start|stop). No exec, no swarm:
+ * works the same on Unraid and in a Compose project.
  */
 public class ContainerRuntime {
     public enum State { RUNNING, STOPPED, ABSENT }
@@ -34,11 +34,11 @@ public class ContainerRuntime {
     }
 
     public void stop(String name) throws IOException {
-        // t=60: Paper salva il mondo allo stop, gli si lascia il tempo
+        // t=60: Paper saves the world on stop, give it time
         docker.ok(docker.send("POST", "/containers/" + docker.name(name) + "/stop?t=60", null, Duration.ofSeconds(90)), "stop");
     }
 
-    /** Accende un container che fa un lavoro e si ferma da solo (il backup): aspetta e rende l'exit code. */
+    /** Starts a container that does a job and stops by itself (the backup): waits and returns the exit code. */
     public int runJob(String name, Duration timeout) throws IOException {
         start(name);
         Instant end = Instant.now().plus(timeout);
@@ -47,7 +47,7 @@ public class ContainerRuntime {
                 Thread.sleep(2000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IOException("interrotto", e);
+                throw new IOException("interrupted", e);
             }
             JsonObject s = docker.ok(docker.send("GET", "/containers/" + docker.name(name) + "/json", null,
                     Duration.ofSeconds(5)), "inspect").json().getAsJsonObject().getAsJsonObject("State");
@@ -55,14 +55,14 @@ public class ContainerRuntime {
                 return s.get("ExitCode").getAsInt();
             }
         }
-        throw new IOException("lavoro oltre il tempo massimo");
+        throw new IOException("job took longer than the maximum time");
     }
 
-    /** Docker non configurato (MC_GATE_DOCKER_ENDPOINT vuoto): ogni comando fallisce con un messaggio chiaro. */
+    /** Docker not configured (empty MC_GATE_DOCKER_ENDPOINT): every command fails with a clear message. */
     public static final ContainerRuntime OFF = new ContainerRuntime(null) {
         @Override
         public State state(String name) throws IOException {
-            throw new IOException("docker non configurato");
+            throw new IOException("docker not configured");
         }
 
         @Override

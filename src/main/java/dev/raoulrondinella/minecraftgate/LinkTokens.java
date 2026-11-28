@@ -16,9 +16,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Link firmati per le richieste di accesso: {@code <payload>.<firma>}, entrambi base64url senza padding.
- * payload = JSON {v, name, premium, uuid, premium_uuid?, exp, nonce}; firma = HMAC-SHA256(chiave, payload in base64url).
- * La chiave e' MC_LINK_KEY (byte UTF-8 della stringa), la stessa dell'app minecraft-access che verifica.
+ * Signed links for access requests: {@code <payload>.<signature>}, both base64url without padding.
+ * payload = JSON {v, name, premium, uuid, premium_uuid?, exp, nonce}; signature = HMAC-SHA256(key, base64url payload).
+ * The key is MC_LINK_KEY (UTF-8 bytes of the string), the same one minecraft-access uses to verify.
  */
 public final class LinkTokens {
     public static final int VERSION = 1;
@@ -26,7 +26,7 @@ public final class LinkTokens {
     private static final Base64.Decoder B64D = Base64.getUrlDecoder();
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    /** Contenuto del token. premiumUuid e' l'UUID Mojang (solo premium), uuid quello con cui si gioca nei mondi. */
+    /** Token content. premiumUuid is the Mojang UUID (premium only), uuid the one used in the worlds. */
     public record Claims(String name, boolean premium, UUID uuid, UUID premiumUuid, long expiresAt, String nonce) {}
 
     private final byte[] key;
@@ -35,7 +35,7 @@ public final class LinkTokens {
 
     public LinkTokens(String key, Duration ttl, Clock clock) {
         if (key == null || key.length() < 32) {
-            throw new IllegalArgumentException("MC_LINK_KEY mancante o corta (almeno 32 caratteri)");
+            throw new IllegalArgumentException("MC_LINK_KEY missing or too short (at least 32 characters)");
         }
         this.key = key.getBytes(StandardCharsets.UTF_8);
         this.ttl = ttl;
@@ -59,7 +59,7 @@ public final class LinkTokens {
         return payload + "." + B64.encodeToString(mac(payload));
     }
 
-    /** Verifica firma, versione e scadenza. Serve ai test e come riferimento per l'app. */
+    /** Checks signature, version and expiry. Used by the tests and as a reference for the app. */
     public Optional<Claims> verify(String token) {
         if (token == null) {
             return Optional.empty();

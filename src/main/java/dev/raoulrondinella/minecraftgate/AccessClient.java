@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
-/** Client HTTP verso minecraft-access: base /api/gate/v1, token Bearer, JSON. */
+/** HTTP client for minecraft-access: base /api/gate/v1, Bearer token, JSON. */
 public final class AccessClient {
     private static final Gson GSON = new Gson();
     private final String base;
@@ -75,11 +75,11 @@ public final class AccessClient {
             r = http.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("interrotto", e);
+            throw new IOException("interrupted", e);
         }
         if (r.statusCode() / 100 != 2) {
-            // il corpo non si logga: potrebbe contenere dati; basta il codice
-            throw new IOException(method + " " + path.replaceAll("/players/.*", "/players/<nome>") + ": HTTP " + r.statusCode());
+            // the body is never logged (it may contain data): the status code is enough
+            throw new IOException(method + " " + path.replaceAll("/players/.*", "/players/<name>") + ": HTTP " + r.statusCode());
         }
         return r.body().isEmpty() ? "{}" : r.body();
     }
@@ -92,7 +92,7 @@ public final class AccessClient {
         try {
             return GSON.fromJson(json, type);
         } catch (JsonParseException | IllegalStateException e) {
-            throw new IOException("risposta non valida", e);
+            throw new IOException("invalid answer", e);
         }
     }
 }

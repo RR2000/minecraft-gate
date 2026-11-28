@@ -15,9 +15,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Stato dei server registrati in Velocity verso l'app (POST /worlds). Un mondo che dorme non si pinga: si guarda
- * solo il container (inspect), cosi' niente lo sveglia. Il ping di Velocity non passa da ServerPreConnectEvent,
- * quindi AutoStopper non lo vede comunque.
+ * State of the servers registered in Velocity, sent to the app (POST /worlds). A sleeping world is not pinged: only
+ * its container is inspected, so nothing wakes it up. Velocity's ping does not go through ServerPreConnectEvent, so
+ * AutoStopper never sees it anyway.
  */
 final class WorldStatus {
     private final ProxyServer server;
@@ -85,7 +85,11 @@ final class WorldStatus {
 
     private static ServerPing ping(RegisteredServer rs) {
         try {
-            return rs.ping().get(3, TimeUnit.SECONDS);
+            ServerPing p = rs.ping().get(3, TimeUnit.SECONDS);
+            // An answer from a Velocity is the proxy itself: a resolver that maps unknown names to 127.0.0.1 (the
+            // TIM router does it through the "homenet.telecomitalia.it" search domain) makes a missing container
+            // resolve to the proxy. That is not the world.
+            return p.getVersion().getName().startsWith("Velocity") ? null : p;
         } catch (Exception e) {
             return null;
         }
@@ -99,7 +103,7 @@ final class WorldStatus {
             }
         } catch (IOException | RuntimeException e) {
             if (!failing) {
-                log.warn("stato dei mondi non inviato: {}", e.getMessage());
+                log.warn("world status not sent: {}", e.getMessage());
             }
             failing = true;
         }

@@ -2,7 +2,7 @@
   "id": "minecraft-gate",
   "name": "minecraft-gate",
   "version": "${version}",
-  "description": "Accesso ai mondi di ferraglia: whitelist da minecraft-access, limbo d'attesa, link firmati, password per LibreLogin, comandi del pannello",
+  "description": "Gate for the ferraglia worlds: whitelist from minecraft-access, waiting room, signed links, LibreLogin passwords, panel commands",
   "url": "https://github.com/RR2000/minecraft-gate",
   "authors": ["RR2000"],
   "dependencies": [{"id": "librelogin", "optional": false}],
