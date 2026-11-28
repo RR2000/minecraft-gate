@@ -5,7 +5,7 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
-/** Indirizzi: forma ridotta per log e app (IPv4 /24, IPv6 /48) e chiave per i limiti (IPv4 intero, IPv6 /64). */
+/** Addresses: reduced form for logs and the app (IPv4 /24, IPv6 /48) and key for the limits (full IPv4, IPv6 /64). */
 public final class Net {
     private Net() {}
 

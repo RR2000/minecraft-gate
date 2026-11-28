@@ -1,6 +1,6 @@
 name: release
 
-# Un tag vX.Y.Z = una release con il jar a versione fissa (minecraft-gate-X.Y.Z.jar) e il suo SHA256.
+# A vX.Y.Z tag = a release with the fixed-version jar (minecraft-gate-X.Y.Z.jar) and its SHA256.
 on:
   push:
     tags: ["v*.*.*"]
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          # 25 per compilare (l'API di Velocity 4.3 e' Java 25), 21 per far girare Gradle 9.0 (l'ultima e' quella di default)
+          # 25 to compile (the Velocity 4.3 API is Java 25), 21 to run Gradle 9.0 (the last one is the default)
           java-version: |
             25
             21

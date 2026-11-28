@@ -8,14 +8,14 @@ import java.time.Instant;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
- * Tentativi rifiutati e raffiche, per il pannello dell'app (POST /events a ogni giro di sync).
- * In memoria al massimo 500 eventi: se l'app e' giu' a lungo i piu' vecchi si perdono.
+ * Denied attempts, wrong passwords and bursts, for the app's panel (POST /events on every sync round).
+ * At most 500 events in memory: if the app stays down for long the oldest are lost.
  */
 final class SecurityEvents {
     private static final int MAX = 500;
     private final ConcurrentLinkedDeque<JsonObject> queue = new ConcurrentLinkedDeque<>();
 
-    /** type: denied | burst | wrong_password. reason: reserved, banned, ip_limit, link_limit, kind_mismatch, ... */
+    /** type: denied | burst | wrong_password. reason: reserved, banned, wait_limit, link_limit, kind_mismatch, premium_conflict */
     void add(String type, String reason, String name, String net) {
         JsonObject e = new JsonObject();
         e.addProperty("at", Instant.now().toString());

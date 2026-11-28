@@ -18,9 +18,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Copia locale della lista di minecraft-access, salvata in un file: se l'app e' giu' chi e' gia' attivo entra lo
- * stesso, i bannati e i nomi riservati restano fuori. Tiene solo nome, stato, tipo e la versione della password gia'
- * applicata a LibreLogin: mai gli hash.
+ * Local copy of the minecraft-access list, saved to a file: when the app is down active players still get in, banned
+ * and reserved names stay out. It keeps only name, state, kind and the password version already written to
+ * LibreLogin: never the hashes.
  */
 public final class WhitelistCache {
     public record Entry(String name, String state, String kind, long passwordVersion) {}
@@ -56,7 +56,7 @@ public final class WhitelistCache {
         return reserved.contains(key(name));
     }
 
-    /** Stato secondo la copia locale: active, banned, reserved o unknown. */
+    /** State according to the local copy: active, banned, reserved or unknown. */
     public synchronized String state(String name) {
         Entry e = players.get(key(name));
         if (e != null) {
@@ -69,7 +69,7 @@ public final class WhitelistCache {
         return cursor;
     }
 
-    /** Aggiorna un nome da una risposta dell'app (ingresso o sync). Tiene solo active e banned. */
+    /** Updates a name from an app answer (join or sync). Keeps only active and banned. */
     public synchronized void put(Api.Player p) {
         String k = key(p.name());
         Entry old = players.get(k);
@@ -144,12 +144,12 @@ public final class WhitelistCache {
                 cursor = s.cursor();
             }
         } catch (JsonParseException e) {
-            throw new IOException("copia locale illeggibile", e);
+            throw new IOException("unreadable local copy", e);
         }
         dirty = false;
     }
 
-    /** Scrive il file solo se qualcosa e' cambiato (file temporaneo e rename). */
+    /** Writes the file only if something changed (temporary file and rename). */
     public synchronized void saveIfDirty() throws IOException {
         if (!dirty) {
             return;

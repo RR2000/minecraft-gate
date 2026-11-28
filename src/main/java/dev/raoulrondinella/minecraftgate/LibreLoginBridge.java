@@ -17,9 +17,9 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * Tutto il contatto con LibreLogin (API dentro il proxy, niente rcon): account offline con l'hash dell'app,
- * pulizia degli account creati da LibreLogin per chi e' rimasto nel limbo, password sbagliate.
- * LibreLogin non ha cache degli utenti: cio' che si scrive qui vale al /login successivo.
+ * Everything that touches LibreLogin (its API inside the proxy, never rcon): offline accounts with the app's hash,
+ * cleanup of the accounts LibreLogin creates for players who only saw the waiting room, wrong passwords.
+ * LibreLogin has no user cache: what is written here is used by the next /login.
  */
 final class LibreLoginBridge {
     enum Applied { CREATED, UPDATED, UNCHANGED, PREMIUM_CONFLICT }
@@ -34,11 +34,11 @@ final class LibreLoginBridge {
     static LibreLoginBridge find(ProxyServer server) {
         Object instance = server.getPluginManager().getPlugin("librelogin")
                 .flatMap(PluginContainer::getInstance)
-                .orElseThrow(() -> new IllegalStateException("LibreLogin non c'e'"));
+                .orElseThrow(() -> new IllegalStateException("LibreLogin is missing"));
         return new LibreLoginBridge(((LibreLoginProvider<Player, RegisteredServer>) instance).getLibreLogin());
     }
 
-    /** UUID offline (new-uuid-creator = CRACKED): quello dei dati gia' nei mondi. */
+    /** Offline UUID (new-uuid-creator = CRACKED): the one the existing world data uses. */
     static UUID crackedUuid(String name) {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
     }
@@ -48,8 +48,8 @@ final class LibreLoginBridge {
     }
 
     /**
-     * Account offline con la password scelta sul sito (hash BCrypt dell'app). Il nome va con le maiuscole giuste:
-     * LibreLogin rifiuta chi entra con maiuscole diverse da last_nickname.
+     * Offline account with the password chosen on the site (BCrypt hash from the app). The name must have the right
+     * case: LibreLogin rejects joins whose case differs from last_nickname.
      */
     Applied applyPassword(String name, String bcrypt) {
         Bcrypt.LibreLoginHash h = Bcrypt.toLibreLogin(bcrypt);
@@ -73,8 +73,8 @@ final class LibreLoginBridge {
     }
 
     /**
-     * LibreLogin crea una riga per ogni nome nuovo che si presenta (anche solo per il limbo). Se e' nata durante
-     * questa connessione e il nome non e' stato approvato, si toglie: nessun dato di chi non e' entrato.
+     * LibreLogin creates a row for every new name that shows up (even just for the waiting room). If it was created
+     * during this connection and the name was not approved, it is removed: no data kept about who never got in.
      */
     boolean deleteIfCreatedSince(String name, Instant since) {
         User u = db().getByName(name);

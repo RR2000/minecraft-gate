@@ -10,8 +10,8 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * RCON di Minecraft verso un mondo acceso (minecraft-&lt;mondo&gt;:25575 sulla rete interna), per operatore e salvataggi
- * prima del backup. Solo comandi fissi del plugin: mai password o testo libero dei giocatori.
+ * Minecraft RCON to a running world (minecraft-&lt;world&gt;:25575 on the internal network), for operator changes and
+ * saves before a backup. Only fixed commands from the plugin: never passwords or free text from players.
  */
 public final class Rcon {
     private static final int LOGIN = 3;
@@ -27,7 +27,7 @@ public final class Rcon {
             DataInputStream in = new DataInputStream(s.getInputStream());
             send(out, 1, LOGIN, password);
             if (read(in).id() == -1) {
-                throw new IOException("rcon: password rifiutata");
+                throw new IOException("rcon: password rejected");
             }
             send(out, 2, COMMAND, command);
             return read(in).body();
@@ -49,7 +49,7 @@ public final class Rcon {
         in.readFully(head);
         int len = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt();
         if (len < 10 || len > 1 << 20) {
-            throw new IOException("rcon: pacchetto non valido");
+            throw new IOException("rcon: invalid packet");
         }
         byte[] rest = new byte[len];
         in.readFully(rest);

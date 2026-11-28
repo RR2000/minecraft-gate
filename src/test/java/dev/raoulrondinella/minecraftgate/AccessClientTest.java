@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Il contratto del README contro un server finto. */
+/** The README contract against a fake server. */
 class AccessClientTest {
     HttpServer http;
     final List<String> seen = new CopyOnWriteArrayList<>();
@@ -31,7 +31,7 @@ class AccessClientTest {
             String path = ex.getRequestURI().getPath();
             String out;
             int code = 200;
-            if (!"Bearer segreto".equals(auth)) {
+            if (!"Bearer secret".equals(auth)) {
                 code = 401;
                 out = "{}";
             } else if (path.equals("/api/gate/v1/players/Pippo_1")) {
@@ -53,7 +53,7 @@ class AccessClientTest {
             ex.close();
         });
         http.start();
-        client = new AccessClient("http://127.0.0.1:" + http.getAddress().getPort() + "/", "segreto", Duration.ofSeconds(2));
+        client = new AccessClient("http://127.0.0.1:" + http.getAddress().getPort() + "/", "secret", Duration.ofSeconds(2));
     }
 
     @AfterEach
@@ -62,7 +62,7 @@ class AccessClientTest {
     }
 
     @Test
-    void contratto() throws Exception {
+    void contract() throws Exception {
         Api.Player p = client.player("Pippo_1");
         assertTrue(p.active());
         assertEquals("offline", p.kind());
@@ -88,15 +88,15 @@ class AccessClientTest {
     }
 
     @Test
-    void tokenSbagliato() {
-        AccessClient bad = new AccessClient("http://127.0.0.1:" + http.getAddress().getPort(), "altro", Duration.ofSeconds(2));
+    void wrongToken() {
+        AccessClient bad = new AccessClient("http://127.0.0.1:" + http.getAddress().getPort(), "other", Duration.ofSeconds(2));
         IOException e = assertThrows(IOException.class, () -> bad.player("Pippo_1"));
-        assertFalse(e.getMessage().contains("Pippo_1"), "nessun nome nei messaggi d'errore");
+        assertFalse(e.getMessage().contains("Pippo_1"), "no names in error messages");
     }
 
     @Test
-    void appGiu() {
-        AccessClient down = new AccessClient("http://127.0.0.1:1", "segreto", Duration.ofMillis(300));
+    void appDown() {
+        AccessClient down = new AccessClient("http://127.0.0.1:1", "secret", Duration.ofMillis(300));
         assertThrows(IOException.class, () -> down.sync(null));
     }
 }

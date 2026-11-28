@@ -12,46 +12,46 @@ class LimitsTest {
     final Limits limits = new Limits(new Limits.Settings(2, 3, 5, 20, Duration.ofSeconds(60), Duration.ofMinutes(10)), clock);
 
     @Test
-    void attesaPerIndirizzoEInTotale() {
+    void waitingPerAddressAndTotal() {
         assertTrue(limits.enterPending("1.1.1.1"));
         assertTrue(limits.enterPending("1.1.1.1"));
-        assertFalse(limits.enterPending("1.1.1.1"), "massimo 2 per indirizzo");
+        assertFalse(limits.enterPending("1.1.1.1"), "at most 2 per address");
         assertTrue(limits.enterPending("2.2.2.2"));
-        assertFalse(limits.enterPending("3.3.3.3"), "massimo 3 in totale");
+        assertFalse(limits.enterPending("3.3.3.3"), "at most 3 in total");
         limits.leavePending("1.1.1.1");
         assertTrue(limits.enterPending("3.3.3.3"));
         assertEquals(3, limits.pendingTotal());
-        limits.leavePending("9.9.9.9"); // mai entrato: niente
+        limits.leavePending("9.9.9.9"); // never entered: nothing
         assertEquals(3, limits.pendingTotal());
     }
 
     @Test
-    void linkAllOraConFinestraScorrevole() {
+    void linksPerHourSlidingWindow() {
         for (int i = 0; i < 5; i++) {
             assertTrue(limits.issueLink("1.1.1.1"));
             clock.advance(Duration.ofMinutes(10));
         }
-        assertFalse(limits.issueLink("1.1.1.1"), "sesto link nella stessa ora");
-        assertTrue(limits.issueLink("2.2.2.2"), "altro indirizzo");
-        clock.advance(Duration.ofMinutes(11)); // il primo esce dalla finestra
+        assertFalse(limits.issueLink("1.1.1.1"), "sixth link in the same hour");
+        assertTrue(limits.issueLink("2.2.2.2"), "another address");
+        clock.advance(Duration.ofMinutes(11)); // the first one leaves the window
         assertTrue(limits.issueLink("1.1.1.1"));
         assertFalse(limits.issueLink("1.1.1.1"));
     }
 
     @Test
-    void raffica() {
+    void burst() {
         for (int i = 0; i < 20; i++) {
             assertEquals(Limits.Burst.NONE, limits.attempt("1.1.1.1"));
         }
-        assertEquals(Limits.Burst.STARTED, limits.attempt("1.1.1.1"), "il 21esimo in un minuto");
+        assertEquals(Limits.Burst.STARTED, limits.attempt("1.1.1.1"), "the 21st in one minute");
         assertEquals(Limits.Burst.BLOCKED, limits.attempt("1.1.1.1"));
         assertEquals(Limits.Burst.NONE, limits.attempt("2.2.2.2"));
         clock.advance(Duration.ofMinutes(10));
-        assertEquals(Limits.Burst.NONE, limits.attempt("1.1.1.1"), "blocco finito");
+        assertEquals(Limits.Burst.NONE, limits.attempt("1.1.1.1"), "block over");
     }
 
     @Test
-    void tentativiLentiNonSonoRaffica() {
+    void slowAttemptsAreNotABurst() {
         for (int i = 0; i < 100; i++) {
             assertEquals(Limits.Burst.NONE, limits.attempt("1.1.1.1"));
             clock.advance(Duration.ofSeconds(4));

@@ -17,8 +17,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * minecraft-gate: entry point di Velocity. Configurazione dall'ambiente; se manca qualcosa di essenziale l'ingresso
- * resta chiuso per tutti (meglio fuori che dentro senza controlli).
+ * minecraft-gate: Velocity entry point. Configuration from the environment; if something essential is missing,
+ * joining stays closed for everyone (better out than in without checks).
  */
 public final class GatePlugin {
     private final ProxyServer server;
@@ -41,30 +41,30 @@ public final class GatePlugin {
         try {
             cfg = GateConfig.from(System::getenv);
         } catch (IOException | RuntimeException ex) {
-            close("configurazione non valida: " + ex.getMessage());
+            close("invalid configuration: " + ex.getMessage());
             return;
         }
         List<String> missing = cfg.missing();
         if (!missing.isEmpty()) {
-            close("mancano " + String.join(", ", missing));
+            close("missing " + String.join(", ", missing));
             return;
         }
         if (server.getServer(cfg.waitServer()).isEmpty()) {
-            close("in velocity.toml manca il server d'attesa \"" + cfg.waitServer() + "\"");
+            close("the waiting server \"" + cfg.waitServer() + "\" is not in velocity.toml");
             return;
         }
-        WhitelistCache cache = new WhitelistCache(dataDir.resolve("whitelist-copia.json"));
+        WhitelistCache cache = new WhitelistCache(dataDir.resolve("whitelist-cache.json"));
         try {
             java.nio.file.Files.createDirectories(dataDir);
             cache.load();
         } catch (IOException ex) {
-            log.warn("copia locale della whitelist illeggibile, si riparte vuota: {}", ex.getMessage());
+            log.warn("unreadable local whitelist copy, starting empty: {}", ex.getMessage());
         }
         LibreLoginBridge ll;
         try {
             ll = LibreLoginBridge.find(server);
         } catch (RuntimeException ex) {
-            close("LibreLogin non disponibile: " + ex.getMessage());
+            close("LibreLogin not available: " + ex.getMessage());
             return;
         }
         AccessClient client = new AccessClient(cfg.appUrl(), cfg.pluginToken(), cfg.appTimeout());
@@ -83,13 +83,13 @@ public final class GatePlugin {
         }).delay(1, TimeUnit.SECONDS).repeat(cfg.syncEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
         server.getScheduler().buildTask(this, worlds::sendOnce)
                 .delay(5, TimeUnit.SECONDS).repeat(cfg.worldsEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
-        log.info("minecraft-gate pronto: {} nomi nella copia locale, attesa \"{}\", {} mondi, docker {}", cache.size(),
-                cfg.waitServer(), cfg.worlds().size(), runtime == ContainerRuntime.OFF ? "spento" : "via socket-proxy");
+        log.info("minecraft-gate ready: {} names in the local copy, waiting server \"{}\", {} worlds, docker {}", cache.size(),
+                cfg.waitServer(), cfg.worlds().size(), runtime == ContainerRuntime.OFF ? "off" : "via socket-proxy");
     }
 
     private void close(String why) {
         closed = true;
-        log.error("minecraft-gate: {}. Ingresso CHIUSO per tutti finche' non si sistema e si riavvia il proxy.", why);
+        log.error("minecraft-gate: {}. Joining is CLOSED for everyone until this is fixed and the proxy restarted.", why);
     }
 
     @Subscribe(priority = Short.MAX_VALUE)

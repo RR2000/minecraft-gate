@@ -1,151 +1,159 @@
 # minecraft-gate
 
-Plugin per **Velocity 4.3.x** che fa da cancello ai mondi Minecraft di ferraglia
-(`lobby.raoulrondinella.dev`). Prende il posto della whitelist YAWL e dello script di sincronizzazione.
+A **Velocity 4.3.x** plugin that guards the ferraglia Minecraft worlds (`lobby.raoulrondinella.dev`). It replaces
+the YAWL whitelist and the old sync script.
 
-- A ogni ingresso chiede all'app **minecraft-access** se il nome e' attivo. Tiene una copia locale della lista:
-  se l'app e' giu', chi e' gia' attivo entra lo stesso; bannati e nomi riservati restano fuori.
-- Chi non e' attivo finisce nel limbo **`attesa`** (PicoLimbo): niente `/server`, nessun comando, nessun mondo,
-  fuori dopo 5 minuti. In chat riceve un link cliccabile e firmato
-  `https://minecraft.raoulrondinella.dev/c/<token>` per chiedere l'accesso. Il plugin non scrive niente nell'app:
-  la richiesta nasce solo quando qualcuno apre il link.
-- Quando la richiesta e' approvata (il plugin se ne accorge entro ~5 secondi): un premium ancora nel limbo va in lobby
-  con "Approvato, benvenuto!", un offline riceve "Approvato! Scrivi /login <la password che hai scelto>".
-- Password degli offline: l'app manda l'hash BCrypt della password scelta sul sito, il plugin la scrive in
-  LibreLogin con la sua API, dentro il proxy. Mai in chiaro, mai rcon, mai nei log. `/register` resta spento.
-- Nomi riservati del giro: nessuno entra con quei nomi finche' non sono attivi (i premium li protegge comunque
-  Mojang, tramite LibreLogin).
-- Stato dei mondi verso l'app ogni 30 secondi, senza svegliarli.
-- Comandi del pannello admin dalla coda dell'app: sveglia, dormi, kick, ban, backup ora, operatore si'/no.
-- Tentativi rifiutati, password sbagliate e raffiche vanno all'app per il pannello. Nei log niente nomi ne' IP
-  interi (IPv4 /24, IPv6 /48).
+- On every join it asks the **minecraft-access** app whether the name is active. It keeps a local copy of the list:
+  if the app is down, active players still get in; banned and reserved names stay out.
+- Anyone who is not active lands in the **`waiting`** room (PicoLimbo): no `/server`, no commands, no worlds, sent
+  away after 5 minutes. In chat they get a signed, clickable link
+  `https://minecraft.raoulrondinella.dev/c/<token>` to request access. The plugin writes nothing to the app: the
+  request only exists once someone opens the link.
+- When the request is approved (the plugin notices within ~5 seconds): a premium player still in the waiting room
+  is moved to the lobby with "Approved, welcome!", an offline player gets "Approved! Type /login <the password you
+  chose>".
+- Offline passwords: the app sends the BCrypt hash of the password chosen on the site, the plugin writes it into
+  LibreLogin through its API, inside the proxy. Never in clear text, never through rcon, never in the logs.
+  `/register` stays disabled.
+- Reserved names of the old crew: nobody joins with them until they are active (premium names are protected by
+  Mojang anyway, through LibreLogin).
+- World status to the app every 30 seconds, without waking anything up.
+- Panel commands from the app's queue: wake, sleep, kick, ban, backup now, operator on/off.
+- Denied attempts, wrong passwords and bursts go to the app for the panel. The logs carry no player names and no
+  full addresses (IPv4 /24, IPv6 /48).
 
-## Come entra un giocatore
+Player messages are in English, with an Italian translation picked from the client's locale (chat). Disconnect
+screens shown before the client sends its locale carry both.
+
+## How a player gets in
 
 ```
-client ── Velocity ── PreLogin (minecraft-gate, prima di tutti)
-                        │  raffica dallo stesso indirizzo?            -> fuori "Troppi tentativi"
-                        │  GET /players/{nome} (o copia locale)
-                        │  banned / reserved                          -> fuori
-                        │  active offline: account LibreLogin con l'hash dell'app (prima che LibreLogin guardi il nome)
-                      LibreLogin: premium -> Mojang; offline -> limbo "login" e /login
+client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
+                        |  burst from the same address?                 -> out, "Too many attempts"
+                        |  GET /players/{name} (or the local copy)
+                        |  banned / reserved                            -> out
+                        |  active offline: LibreLogin account with the app's hash (before LibreLogin sees the name)
+                      LibreLogin: premium -> Mojang; offline -> "login" limbo and /login
                       Login (minecraft-gate)
-                        │  active ma tipo sbagliato (premium/offline)  -> fuori
-                        │  non attivo: posto in attesa per IP e in totale, link all'ora per IP -> se no fuori
-                        │  token firmato (nome, premium, uuid, uuid Mojang, scadenza 15 min)
-                      ServerPreConnect (minecraft-gate, prima di AutoStopper)
-                        │  in attesa: qualunque server diventa "attesa", da dentro -> negato
-                        │  AutoStopper guarda il server del risultato: attesa o nessuno = non sveglia niente
-                      limbo "attesa": link in chat ogni minuto, comandi negati, fuori a 5 minuti
-                      sync ogni 5 s: approvato -> lobby (premium) o /login (offline)
+                        |  active but wrong account type (premium/offline) -> out
+                        |  not active: waiting seat per address and in total, links per hour per address -> else out
+                        |  signed token (name, premium, uuid, Mojang uuid, expires in 15 min)
+                      ServerPreConnect (minecraft-gate, before AutoStopper)
+                        |  waiting: any target becomes "waiting"; from inside -> denied
+                        |  AutoStopper only looks at the server in the result: waiting room or none = nothing wakes
+                      "waiting" room: link in chat every minute, commands denied, out after 5 minutes
+                      sync every 5 s: approved -> lobby (premium) or /login (offline)
 ```
 
-LibreLogin crea una riga nel suo database per ogni nome nuovo che si presenta. Se chi e' rimasto in attesa esce
-senza essere approvato, il plugin cancella quella riga (solo se nata durante quella connessione e senza password).
+LibreLogin creates a row in its database for every new name that shows up. If a waiting player leaves without
+being approved, the plugin deletes that row (only if it was created during that connection and has no password).
 
-## Installazione
+## Installation
 
-Il jar si scarica dalla release (versione fissa, con il suo SHA256), per esempio nella variabile `PLUGINS` di
-`itzg/mc-proxy` al posto di YAWL:
+Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
+`itzg/mc-proxy` instead of YAWL:
 
 ```
 https://github.com/RR2000/minecraft-gate/releases/download/v1.0.0/minecraft-gate-1.0.0.jar
 ```
 
-Serve LibreLogin (dipendenza obbligatoria: Velocity carica prima LibreLogin). AutoStopper resta com'e'.
+LibreLogin is required (hard dependency: Velocity loads it first). AutoStopper stays as it is.
 
-1. **velocity.toml**: un server in piu', `attesa = "minecraft-attesa:25565"` (PicoLimbo, non in `try`).
-2. **PicoLimbo `attesa`**: come `login`, con messaggio di benvenuto e boss bar "in attesa di approvazione".
+1. **velocity.toml**: one more server, `waiting = "minecraft-waiting:25565"` (PicoLimbo, not in `try`).
+2. **PicoLimbo `waiting`**: like `login`, with a welcome text and a "waiting for approval" boss bar.
 3. **LibreLogin** (`config.conf`, `messages.conf`):
-   - `limbo=[login]` resta cosi' (l'attesa la gestisce il plugin);
-   - `seconds-to-authorize=600`: chi viene approvato mentre aspetta ha il tempo di fare `/login`;
-   - `prompt-register`, `title-register`, `sub-title-register`: LibreLogin li ripete ogni 10 secondi a chi non ha
-     ancora un account (chi e' in attesa): testo neutro, es. "In attesa di approvazione: apri il link in chat;
-     quando arriva l'ok scrivi /login <password>";
-   - `info-premium-logged-in`: neutro ("Account originale verificato."), lo vede anche un premium in attesa.
-4. **socket-proxy** (`wollomatic/socket-proxy`, solo da `minecraft-proxy`): oltre a cio' che serve ad AutoStopper,
-   il backup.
+   - `limbo=[login]` stays as it is (the plugin handles the waiting room);
+   - `seconds-to-authorize=600`: a player approved while waiting has time to `/login`;
+   - `prompt-register`, `title-register`, `sub-title-register`: LibreLogin repeats them every 10 seconds to players
+     without an account (the waiting ones): a neutral text, e.g. "Waiting for approval: open the link in the chat.
+     Once approved type /login <password>";
+   - `info-premium-logged-in`: neutral ("Original account verified."), a waiting premium player sees it too.
+4. **socket-proxy** (`wollomatic/socket-proxy`, reachable only from `minecraft-proxy`): what AutoStopper needs, plus
+   the backup container. Only inspect, start and stop of containers named `minecraft-*`:
 
    ```
-   -allowGET=^(/v[0-9.]+)?/(_ping|containers/minecraft-(<mondi>|backup)/json)$
-   -allowPOST=^(/v[0-9.]+)?/containers/minecraft-(<mondi>|backup)/(start|stop)$
+   -allowGET=^(/v[0-9.]+)?/(_ping|containers/minecraft-(<worlds>|backup)/json)$
+   -allowPOST=^(/v[0-9.]+)?/containers/minecraft-(<worlds>|backup)/(start|stop)$
    ```
-5. **Mondi**: RCON acceso con una password uguale per tutti (`RCON_PASSWORD` di `itzg/minecraft-server`), usata solo
-   per operatore e salvataggi prima del backup.
-6. **Backup ora**: un container `minecraft-backup` gia' creato e fermo, che fa il backup e si ferma da solo; il
-   plugin lo accende, aspetta l'uscita e riporta l'exit code. I mondi accesi vengono prima salvati (`save-off`,
-   `save-all flush`) e rimessi a posto dopo (`save-on`): lo script di backup puo' copiarli anche accesi.
-7. **Variabili d'ambiente** del container del proxy (sotto).
+5. **Worlds**: RCON on, with the same password for all of them (`RCON_PASSWORD` of `itzg/minecraft-server`), used
+   only for operator changes and for saving before a backup.
+6. **Backup now**: a `minecraft-backup` container, created and stopped, that runs the backup and exits; the plugin
+   starts it, waits for it to exit and reports the exit code. Running worlds are saved first (`save-off`,
+   `save-all flush`) and restored afterwards (`save-on`), so the backup script can copy them while running.
+7. **Environment variables** of the proxy container (below). The app is reached by name on the internal `minecraft`
+   network.
 
-## Configurazione
+## Configuration
 
-Tutto da variabili d'ambiente. I segreti anche come `NOME_FILE` (percorso di un file, per i secret di Docker).
-Se mancano `MC_PLUGIN_TOKEN` o `MC_LINK_KEY`, o il server d'attesa non esiste, **l'ingresso resta chiuso per tutti**.
+Everything comes from environment variables (in ferraglia: `ci.env`, with the secrets from OpenBao
+`kv/ferraglia/minecraft/{develop,prod}`). Secrets can also be given as `NAME_FILE` (path of a file, for Docker
+secrets). If `MC_PLUGIN_TOKEN` or `MC_LINK_KEY` is missing, or the waiting server does not exist, **joining stays
+closed for everyone**.
 
-| variabile | default | cosa |
+| variable | default | what |
 |---|---|---|
-| `MC_PLUGIN_TOKEN` | - | token verso minecraft-access (segreto) |
-| `MC_LINK_KEY` | - | chiave HMAC dei link, almeno 32 caratteri, uguale nell'app (segreto) |
-| `MC_RCON_PASSWORD` | - | RCON dei mondi, per operatore e backup (segreto, facoltativo) |
-| `MC_ACCESS_URL` | `http://minecraft-access:8080` | l'app, per nome sulla rete interna `minecraft` |
-| `MC_GATE_APP_TIMEOUT_MS` | `2000` | attesa massima di una risposta dell'app (poi copia locale) |
-| `MC_GATE_SYNC_SECONDS` | `5` | ogni quanto: novita' dall'app, coda dei comandi, eventi |
-| `MC_GATE_WORLDS_SECONDS` | `30` | ogni quanto: stato dei mondi |
-| `MC_GATE_LINK_BASE` | `https://minecraft.raoulrondinella.dev/c/` | inizio del link |
-| `MC_GATE_LINK_MINUTES` | `15` | validita' del link |
-| `MC_GATE_WAIT_SERVER` | `attesa` | server Velocity del limbo d'attesa |
-| `MC_GATE_LOBBY_SERVER` | `lobby` | dove va un premium approvato |
-| `MC_GATE_WAIT_MINUTES` | `5` | quanto si resta nel limbo |
-| `MC_GATE_WAIT_PER_IP` | `2` | giocatori in attesa contemporanei per indirizzo (IPv6: per /64) |
-| `MC_GATE_WAIT_TOTAL` | `10` | giocatori in attesa contemporanei in tutto |
-| `MC_GATE_LINKS_PER_IP_HOUR` | `5` | link all'ora per indirizzo |
-| `MC_GATE_BURST_ATTEMPTS` | `20` | ingressi oltre i quali e' una raffica... |
-| `MC_GATE_BURST_WINDOW_SECONDS` | `60` | ...in questa finestra |
-| `MC_GATE_BURST_BLOCK_MINUTES` | `10` | blocco dell'indirizzo dopo una raffica |
-| `MC_GATE_WORLDS` | `sbambapuncs,val-di-susa,beirut,vecchia-lobby,raoul-server,small-pps` | server Velocity che sono mondi |
-| `MC_GATE_DOCKER_ENDPOINT` | `tcp://minecraft-docker:2375` | socket-proxy; vuoto = niente Docker |
-| `MC_GATE_CONTAINER_PREFIX` | `minecraft-` | container = prefisso + mondo; altri nomi rifiutati |
-| `MC_GATE_BACKUP_CONTAINER` | `minecraft-backup` | container del backup |
-| `MC_GATE_BACKUP_TIMEOUT_MINUTES` | `60` | attesa massima del backup |
-| `MC_GATE_RCON_PORT` | `25575` | porta RCON dei mondi |
+| `MC_PLUGIN_TOKEN` | - | token for minecraft-access (secret) |
+| `MC_LINK_KEY` | - | HMAC key of the links, at least 32 characters, same value in the app (secret) |
+| `MC_RCON_PASSWORD` | - | RCON of the worlds, for operator changes and backups (secret, optional) |
+| `MC_ACCESS_URL` | `http://minecraft-access:8080` | the app, by name on the internal network |
+| `MC_GATE_APP_TIMEOUT_MS` | `2000` | longest wait for an app answer (then the local copy) |
+| `MC_GATE_SYNC_SECONDS` | `5` | how often: changes from the app, command queue, events |
+| `MC_GATE_WORLDS_SECONDS` | `30` | how often: world status |
+| `MC_GATE_LINK_BASE` | `https://minecraft.raoulrondinella.dev/c/` | start of the link |
+| `MC_GATE_LINK_MINUTES` | `15` | link validity |
+| `MC_GATE_WAIT_SERVER` | `waiting` | Velocity server of the waiting room |
+| `MC_GATE_LOBBY_SERVER` | `lobby` | where an approved premium player goes |
+| `MC_GATE_WAIT_MINUTES` | `5` | how long a player can stay in the waiting room |
+| `MC_GATE_WAIT_PER_IP` | `2` | concurrent waiting players per address (IPv6: per /64) |
+| `MC_GATE_WAIT_TOTAL` | `10` | concurrent waiting players in total |
+| `MC_GATE_LINKS_PER_IP_HOUR` | `5` | links per hour per address |
+| `MC_GATE_BURST_ATTEMPTS` | `10` | joins above which it is a burst (Velocity already allows one every 3 s)... |
+| `MC_GATE_BURST_WINDOW_SECONDS` | `60` | ...within this window |
+| `MC_GATE_BURST_BLOCK_MINUTES` | `10` | how long the address is blocked after a burst |
+| `MC_GATE_WORLDS` | `sbambapuncs,val-di-susa,beirut,vecchia-lobby,raoul-server,small-pps` | Velocity servers that are worlds |
+| `MC_GATE_DOCKER_ENDPOINT` | `tcp://minecraft-docker:2375` | socket-proxy; empty = no Docker |
+| `MC_GATE_CONTAINER_PREFIX` | `minecraft-` | container = prefix + world; other names are refused |
+| `MC_GATE_BACKUP_CONTAINER` | `minecraft-backup` | backup container |
+| `MC_GATE_BACKUP_TIMEOUT_MINUTES` | `60` | longest wait for the backup |
+| `MC_GATE_RCON_PORT` | `25575` | RCON port of the worlds |
 
-File nella cartella del plugin (`plugins/minecraft-gate/`): `whitelist-copia.json` (nomi attivi, bannati e
-riservati, con la versione della password gia' applicata: mai hash) e `operatori-da-applicare.json` (operatore da
-dare ai mondi che dormono, al risveglio).
+Files in the plugin folder (`plugins/minecraft-gate/`): `whitelist-cache.json` (active, banned and reserved names,
+with the password version already written to LibreLogin: never hashes) and `pending-ops.json` (operator changes
+for sleeping worlds, applied when they wake up).
 
-## Contratto API (plugin -> minecraft-access)
+## API contract (plugin -> minecraft-access)
 
-- Base: `${MC_ACCESS_URL}/api/gate/v1`, rete interna, niente da internet (swag non la espone).
-- Autenticazione: `Authorization: Bearer ${MC_PLUGIN_TOKEN}` su ogni chiamata; senza = `401`.
-- JSON UTF-8. Risposte `2xx` = ok; qualunque altro codice o timeout = app non disponibile (il plugin usa la copia
-  locale e riprova al giro dopo). Campi sconosciuti: ignorati da entrambe le parti.
-- Nomi: come in Minecraft (`[A-Za-z0-9_]{3,16}`), confronti senza maiuscole, ma l'app restituisce sempre il nome con
-  le maiuscole giuste (LibreLogin rifiuta chi entra con maiuscole diverse da quelle registrate).
+- Base: `${MC_ACCESS_URL}/api/gate/v1`, internal network only (swag does not expose it).
+- Authentication: `Authorization: Bearer ${MC_PLUGIN_TOKEN}` on every call; without it = `401`.
+- UTF-8 JSON. `2xx` = ok; any other status or a timeout = app unavailable (the plugin uses the local copy and
+  retries on the next round). Unknown fields are ignored on both sides.
+- Names: as in Minecraft (`[A-Za-z0-9_]{3,16}`), compared case-insensitively, but the app always returns the name
+  with the right case (LibreLogin refuses joins whose case differs from the registered one).
 
-### Stati
+### States
 
-| `state` | significato | cosa fa il plugin |
+| `state` | meaning | what the plugin does |
 |---|---|---|
-| `active` | puo' entrare; `kind` = `premium` o `offline` | entra (premium: Mojang; offline: `/login`) |
-| `pending` | c'e' una richiesta aperta, non ancora approvata | limbo d'attesa |
-| `unknown` | nome mai visto o richiesta rifiutata/scaduta | limbo d'attesa, link nuovo |
-| `reserved` | nome del giro non ancora rivendicato | fuori, "rivendicalo dal sito" |
-| `banned` | bannato | fuori |
+| `active` | may join; `kind` = `premium` or `offline` | in (premium: Mojang; offline: `/login`) |
+| `pending` | there is an open request, not approved yet | waiting room |
+| `unknown` | never seen, or request rejected/expired | waiting room, new link |
+| `reserved` | old crew name not claimed yet | out, "claim it on the site" |
+| `banned` | banned | out |
 
-### `GET /players/{nome}` - a ogni ingresso
+### `GET /players/{name}` - on every join
 
 ```json
 {"name": "Pippo_99", "state": "active", "kind": "offline",
  "password": {"hash": "$2b$12$abcdefghijklmnopqrstuuJ0123456789abcdefghijklmnopqrstu", "version": 3}}
 ```
 
-- `kind` e `password` solo per `active`; `password` solo per gli offline (hash BCrypt `$2a$`, `$2b$` o `$2y$`, costo
-  10-14, password di almeno 8 caratteri come vuole LibreLogin). `version` cresce di 1 a ogni password nuova: il plugin
-  riscrive LibreLogin solo se `version` e' piu' alta dell'ultima applicata.
-- Nome mai visto: `200` con `{"name": "...", "state": "unknown"}` (non `404`).
-- Sola lettura: questa chiamata non deve creare niente nel database.
+- `kind` and `password` only for `active`; `password` only for offline players (BCrypt hash `$2a$`, `$2b$` or `$2y$`,
+  cost 10-14, password of at least 8 characters as LibreLogin wants). `version` grows by 1 with every new password:
+  the plugin rewrites LibreLogin only when `version` is higher than the last one it applied.
+- Never seen name: `200` with `{"name": "...", "state": "unknown"}` (not `404`).
+- Read only: this call must not create anything in the database.
 
-### `GET /sync?since={cursor}` - ogni 5 secondi
+### `GET /sync?since={cursor}` - every 5 seconds
 
 ```json
 {"cursor": "1842", "full": false,
@@ -154,51 +162,51 @@ dare ai mondi che dormono, al risveglio).
  "reserved": ["DottTuono", "Rugger"]}
 ```
 
-- `cursor`: stringa opaca dell'app (es. un contatore di revisione); il plugin la rimanda in `since`.
-- Senza `since`, o con un `since` che l'app non riconosce: `full: true` e in `players` **tutti** gli `active` e
-  `banned` (chi manca non e' attivo). Con `full: false`: solo i nomi cambiati dopo `since`, con lo stato nuovo
-  (anche `unknown`/`pending` per chi non e' piu' attivo).
-- `reserved`: sempre la lista intera dei nomi riservati non ancora attivi.
-- Un nome che diventa `active` mentre il giocatore e' nel limbo = approvazione: il plugin lo sposta (premium) o gli
-  dice di fare `/login` (offline). Un nome che passa da `active` ad altro mentre gioca: disconnesso.
+- `cursor`: opaque string from the app (e.g. a revision counter); the plugin sends it back in `since`.
+- Without `since`, or with a `since` the app does not recognise: `full: true` and `players` holds **all** `active`
+  and `banned` names (anyone missing is not active). With `full: false`: only names changed after `since`, with their
+  new state (also `unknown`/`pending` for names that are no longer active).
+- `reserved`: always the whole list of reserved names that are not active yet.
+- A name becoming `active` while the player is in the waiting room = approval: the plugin moves them (premium) or
+  tells them to `/login` (offline). A name going from `active` to anything else while playing: disconnected.
 
-### `GET /commands` e `POST /commands/{id}` - comandi del pannello
+### `GET /commands` and `POST /commands/{id}` - panel commands
 
 ```json
 {"commands": [
   {"id": "c-17", "action": "wake",   "target": "sbambapuncs"},
   {"id": "c-18", "action": "sleep",  "target": "sbambapuncs"},
-  {"id": "c-19", "action": "kick",   "target": "Pippo_99", "args": {"reason": "facoltativo"}},
+  {"id": "c-19", "action": "kick",   "target": "Pippo_99", "args": {"reason": "optional"}},
   {"id": "c-20", "action": "ban",    "target": "Pippo_99"},
   {"id": "c-21", "action": "backup", "target": "*"},
-  {"id": "c-22", "action": "op",     "target": "RaoulNome", "args": {"value": true, "world": "facoltativo"}}
+  {"id": "c-22", "action": "op",     "target": "RaoulName", "args": {"value": true, "world": "optional"}}
 ]}
 ```
 
-- La coda restituisce i comandi senza esito; il plugin ne esegue ciascuno una volta sola (ricorda gli id) e manda
-  l'esito: `POST /commands/{id}` con `{"ok": true, "message": "sbambapuncs acceso"}`, poi l'app non lo
-  restituisce piu'. Comandi vecchi senza esito: li scade l'app.
-- `wake`/`sleep`: solo i mondi di `MC_GATE_WORLDS`, container `minecraft-<mondo>` (start/stop via socket-proxy;
-  prima di dormire chi e' dentro va in lobby).
-- `kick`: disconnette se connesso (`ok: false` se non c'e').
-- `ban`: l'app ha gia' segnato il nome `banned` (arrivera' anche con la sync); il plugin lo disconnette subito e lo
-  segna bannato nella copia locale.
-- `backup`: `target` = un mondo o `*`; vedi Installazione, punto 6.
-- `op`: `args.value` obbligatorio; via RCON sui mondi accesi, gli altri al risveglio. Solo il nome di Raoul.
+- The queue returns commands without a result; the plugin runs each one only once (it remembers the ids) and sends
+  the result: `POST /commands/{id}` with `{"ok": true, "message": "sbambapuncs started"}`; after that the app no
+  longer returns it. Old commands without a result: the app expires them.
+- `wake`/`sleep`: only worlds in `MC_GATE_WORLDS`, container `minecraft-<world>` (start/stop through the
+  socket-proxy; before sleeping, whoever is inside goes back to the lobby).
+- `kick`: disconnects if connected (`ok: false` if not).
+- `ban`: the app has already marked the name `banned` (it also arrives with the sync); the plugin disconnects it
+  right away and marks it banned in the local copy.
+- `backup`: `target` = a world or `*`; see Installation, step 6.
+- `op`: `args.value` required; through RCON on running worlds, the others when they wake up. Raoul's name only.
 
-### `POST /worlds` - ogni 30 secondi
+### `POST /worlds` - every 30 seconds
 
 ```json
 {"at": "2026-11-28T18:00:00Z", "worlds": [
-  {"name": "attesa", "world": false, "players": 1, "state": "online", "version": "1.21.11"},
+  {"name": "waiting", "world": false, "players": 1, "state": "online", "version": "1.21.11"},
   {"name": "sbambapuncs", "world": true, "players": 0, "state": "sleeping"}]}
 ```
 
-`state`: `online` (risponde al ping), `starting` (container acceso, non ancora pronto), `sleeping` (container fermo),
-`absent` (container inesistente), `offline` (non risponde). I mondi che dormono non vengono pingati: si guarda solo
-il container.
+`state`: `online` (answers the ping), `starting` (container running, not ready yet), `sleeping` (container stopped),
+`absent` (no such container), `offline` (no answer). Sleeping worlds are never pinged: only their container is
+inspected.
 
-### `POST /events` - eventi di sicurezza, a ogni giro se ce ne sono
+### `POST /events` - security events, on every round when there are any
 
 ```json
 {"events": [
@@ -207,41 +215,41 @@ il container.
   {"at": "2026-11-28T18:01:00Z", "type": "wrong_password", "name": "Pippo_99", "net": "203.0.113.0/24"}]}
 ```
 
-`type`: `denied` (con `reason`: `reserved`, `banned`, `kind_mismatch`, `wait_limit`, `link_limit`,
-`premium_conflict`), `burst`, `wrong_password`. `net` e' sempre in forma ridotta. Al massimo 100 per chiamata;
-se l'app e' giu' il plugin ne tiene 500 in memoria.
+`type`: `denied` (with `reason`: `reserved`, `banned`, `kind_mismatch`, `wait_limit`, `link_limit`,
+`premium_conflict`), `burst`, `wrong_password`. `net` is always reduced. At most 100 per call; while the app is down
+the plugin keeps 500 in memory.
 
-### Il token del link (`/c/<token>`)
-
-```
-token   = base64url(payload) "." base64url(HMAC-SHA256(MC_LINK_KEY, base64url(payload)))   (senza padding "=")
-payload = {"v":1,"name":"Pippo_99","premium":false,"uuid":"<uuid nei mondi>","premium_uuid":"<uuid Mojang, solo premium>",
-           "exp":1795000000,"nonce":"<12 caratteri>"}
-```
-
-- Chiave: i byte UTF-8 di `MC_LINK_KEY`; la firma si calcola sui caratteri ASCII della prima parte, cosi' com'e'.
-- L'app verifica la firma (confronto a tempo costante), `v == 1` e `exp` (secondi Unix) nel futuro; solo dopo crea
-  la richiesta. `premium: true` vuol dire che Mojang ha verificato l'account (il nome e' suo): `premium_uuid` e'
-  l'UUID dell'account. `uuid` e' quello con cui si gioca nei mondi (offline, calcolato dal nome:
-  `UUID.nameUUIDFromBytes("OfflinePlayer:" + nome)`, anche per i premium).
-- Lo stesso link si puo' aprire piu' volte entro la scadenza: l'app tenga una richiesta per nome.
-- Implementazione di riferimento: `LinkTokens.java` (e `LinkTokensTest.vettoreFissoPerLApp`).
-
-L'app finta in `test/fake-access/fake_access.py` implementa tutto questo contratto (piu' qualche endpoint di prova).
-
-## Sviluppo
+### The link token (`/c/<token>`)
 
 ```
-./gradlew test jar          # serve un JDK 25 (l'API di Velocity 4.3 e' compilata per Java 25), Gradle gira anche su 21
+token   = base64url(payload) "." base64url(HMAC-SHA256(MC_LINK_KEY, base64url(payload)))   (no "=" padding)
+payload = {"v":1,"name":"Pippo_99","premium":false,"uuid":"<uuid in the worlds>","premium_uuid":"<Mojang uuid, premium only>",
+           "exp":1795000000,"nonce":"<12 characters>"}
 ```
 
-Test unitari: firma e verifica dei token, conversione degli hash BCrypt verificata con la stessa libreria di
-LibreLogin, copia locale della whitelist, limiti, configurazione, contratto HTTP contro un server finto.
+- Key: the UTF-8 bytes of `MC_LINK_KEY`; the signature is computed over the ASCII characters of the first part, as is.
+- The app checks the signature (constant-time comparison), `v == 1` and `exp` (Unix seconds) in the future; only then
+  does it create the request. `premium: true` means Mojang verified the account (the name is theirs): `premium_uuid` is
+  the account UUID. `uuid` is the one used in the worlds (offline, derived from the name:
+  `UUID.nameUUIDFromBytes("OfflinePlayer:" + name)`, for premium players too).
+- The same link can be opened several times before it expires: the app should keep one request per name.
+- Reference implementation: `LinkTokens.java` (and `LinkTokensTest.referenceComputationForTheApp`).
 
-Prova completa senza client vero: `tools/mcping.py --entra` di ferraglia (client offline minimo, protocollo 1.20.1)
-contro un Velocity di prova con l'app finta. Vedi [docs/prova.md](docs/prova.md).
+The fake app in `test/fake-access/fake_access.py` implements this whole contract (plus a few test endpoints).
+
+## Development
+
+```
+./gradlew test jar          # needs a JDK 25 (the Velocity 4.3 API is built for Java 25); Gradle itself runs on 21
+```
+
+Unit tests: token signing and verification, BCrypt hash conversion verified with the same library LibreLogin uses,
+local whitelist copy, limits, configuration, HTTP contract against a fake server.
+
+End-to-end test without a real client: `tools/mcping.py --join` in ferraglia (minimal offline client, protocol
+1.20.1) against a test Velocity with the fake app. See [docs/testing.md](docs/testing.md).
 
 ## Release
 
-Tag `vX.Y.Z` su `main`: le Actions costruiscono `minecraft-gate-X.Y.Z.jar` e lo pubblicano nella release con il suo
-SHA256. Le note vengono da `CHANGELOG.md`.
+A `vX.Y.Z` tag on `main`: Actions build `minecraft-gate-X.Y.Z.jar` and publish it in the release with its SHA256.
+Release notes come from `CHANGELOG.md`.

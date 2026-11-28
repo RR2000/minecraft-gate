@@ -11,12 +11,12 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LinkTokensTest {
-    static final String KEY = "chiave-di-prova-lunga-almeno-32-caratteri!";
+    static final String KEY = "test-key-that-is-at-least-32-characters-long";
     final MutableClock clock = new MutableClock(Instant.parse("2026-11-28T18:00:00Z"));
     final LinkTokens tokens = new LinkTokens(KEY, Duration.ofMinutes(15), clock);
 
     @Test
-    void firmaEVerifica() {
+    void signAndVerify() {
         UUID u = LibreLoginBridgeTestSupport.cracked("Pippo_99");
         String t = tokens.issue("Pippo_99", false, u, null);
         LinkTokens.Claims c = tokens.verify(t).orElseThrow();
@@ -25,11 +25,11 @@ class LinkTokensTest {
         assertEquals(u, c.uuid());
         assertNull(c.premiumUuid());
         assertEquals(clock.instant().plus(Duration.ofMinutes(15)).getEpochSecond(), c.expiresAt());
-        assertTrue(t.matches("[A-Za-z0-9_-]+[.][A-Za-z0-9_-]{43}"), "base64url senza padding, firma di 32 byte");
+        assertTrue(t.matches("[A-Za-z0-9_-]+[.][A-Za-z0-9_-]{43}"), "base64url without padding, 32-byte signature");
     }
 
     @Test
-    void premiumConUuidMojang() {
+    void premiumWithMojangUuid() {
         UUID mojang = UUID.randomUUID();
         String t = tokens.issue("Notch", true, LibreLoginBridgeTestSupport.cracked("Notch"), mojang);
         LinkTokens.Claims c = tokens.verify(t).orElseThrow();
@@ -38,7 +38,7 @@ class LinkTokensTest {
     }
 
     @Test
-    void scadeDopo15Minuti() {
+    void expiresAfter15Minutes() {
         String t = tokens.issue("Pippo", false, UUID.randomUUID(), null);
         clock.advance(Duration.ofMinutes(14).plusSeconds(59));
         assertTrue(tokens.verify(t).isPresent());
@@ -47,7 +47,7 @@ class LinkTokensTest {
     }
 
     @Test
-    void payloadCambiatoORifirmatoConUnAltraChiave() {
+    void tamperedPayloadOrOtherKey() {
         String t = tokens.issue("Pippo", false, UUID.randomUUID(), null);
         String[] p = t.split("[.]");
         String json = new String(Base64.getUrlDecoder().decode(p[0]), StandardCharsets.UTF_8).replace("Pippo", "Raoul");
@@ -56,13 +56,13 @@ class LinkTokensTest {
         LinkTokens other = new LinkTokens(KEY + "x", Duration.ofMinutes(15), clock);
         assertTrue(other.verify(t).isEmpty());
         assertTrue(tokens.verify(t + "x").isEmpty());
-        assertTrue(tokens.verify("nonunToken").isEmpty());
+        assertTrue(tokens.verify("notAToken").isEmpty());
         assertTrue(tokens.verify(null).isEmpty());
     }
 
     @Test
-    void vettoreFissoPerLApp() throws Exception {
-        // lo stesso calcolo che deve fare minecraft-access: HMAC-SHA256(chiave UTF-8, payload base64url ASCII)
+    void referenceComputationForTheApp() throws Exception {
+        // the same computation minecraft-access must do: HMAC-SHA256(UTF-8 key, ASCII base64url payload)
         String t = tokens.issue("Pippo", false, UUID.randomUUID(), null);
         String[] p = t.split("[.]");
         javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA256");
@@ -74,7 +74,7 @@ class LinkTokensTest {
     }
 
     @Test
-    void chiaveCortaRifiutata() {
-        assertThrows(IllegalArgumentException.class, () -> new LinkTokens("corta", Duration.ofMinutes(15), clock));
+    void shortKeyRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new LinkTokens("short", Duration.ofMinutes(15), clock));
     }
 }

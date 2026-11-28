@@ -18,14 +18,14 @@ class WhitelistCacheTest {
     }
 
     @Test
-    void sincronizzazionePienaEDelta() {
+    void fullAndDeltaSync() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
         c.apply(new Api.Sync("10", true, List.of(active("Steve", "premium", null, 0), active("Pippo", "offline", "h", 1)),
                 List.of("DottTuono", "Rugger")));
-        assertTrue(c.active("steve"), "senza maiuscole");
+        assertTrue(c.active("steve"), "case-insensitive");
         assertTrue(c.active("Pippo"));
         assertEquals(Api.RESERVED, c.state("dotttuono"));
-        assertEquals(Api.UNKNOWN, c.state("Estraneo"));
+        assertEquals(Api.UNKNOWN, c.state("Stranger"));
         assertEquals("10", c.cursor());
 
         c.markPasswordApplied("Pippo", 1);
@@ -35,15 +35,15 @@ class WhitelistCacheTest {
         assertFalse(c.active("Steve"));
         assertTrue(c.active("DottTuono"));
         assertFalse(c.reserved("DottTuono"));
-        assertEquals(1, c.appliedPasswordVersion("Pippo"), "la versione applicata resta nei delta");
+        assertEquals(1, c.appliedPasswordVersion("Pippo"), "the applied version survives deltas");
 
         c.apply(new Api.Sync("12", false, List.of(new Api.Player("Pippo", Api.UNKNOWN, null, null)), null));
         assertEquals(Api.UNKNOWN, c.state("Pippo"));
-        assertTrue(c.reserved("Rugger"), "reserved null = invariato");
+        assertTrue(c.reserved("Rugger"), "reserved null = unchanged");
     }
 
     @Test
-    void pienaTieneLeVersioniApplicateETogliIMancanti() {
+    void fullKeepsAppliedVersionsAndDropsMissing() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
         c.apply(new Api.Sync("1", true, List.of(active("Pippo", "offline", "h", 3), active("Steve", "premium", null, 0)), List.of()));
         c.markPasswordApplied("Pippo", 3);
@@ -53,14 +53,14 @@ class WhitelistCacheTest {
     }
 
     @Test
-    void salvaERilegge() throws Exception {
-        Path f = dir.resolve("sotto/w.json");
+    void saveAndReload() throws Exception {
+        Path f = dir.resolve("sub/w.json");
         WhitelistCache c = new WhitelistCache(f);
-        c.apply(new Api.Sync("7", true, List.of(active("Pippo", "offline", "$2b$10$segreto", 2)), List.of("Rugger")));
+        c.apply(new Api.Sync("7", true, List.of(active("Pippo", "offline", "$2b$10$secret", 2)), List.of("Rugger")));
         c.markPasswordApplied("Pippo", 2);
         c.saveIfDirty();
         String json = Files.readString(f);
-        assertFalse(json.contains("segreto"), "mai gli hash nel file");
+        assertFalse(json.contains("secret"), "never hashes in the file");
         WhitelistCache d = new WhitelistCache(f);
         d.load();
         assertTrue(d.active("pippo"));
@@ -70,7 +70,7 @@ class WhitelistCacheTest {
     }
 
     @Test
-    void cambioDiTipoAzzeraLaPassword() {
+    void kindChangeResetsPassword() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
         c.put(active("Pippo", "offline", "h", 4));
         c.markPasswordApplied("Pippo", 4);

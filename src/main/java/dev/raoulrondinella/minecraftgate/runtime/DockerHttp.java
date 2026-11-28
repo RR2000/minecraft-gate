@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.regex.Pattern;
 
-/** API di Docker via socket-proxy (TCP), percorsi senza versione come AutoStopper. Solo nomi con il prefisso. */
+/** Docker API through the socket-proxy (TCP), unversioned paths like AutoStopper. Only names with the prefix. */
 public final class DockerHttp {
     public record Response(int status, String body) {
         public JsonElement json() {
@@ -32,11 +32,11 @@ public final class DockerHttp {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
 
-    /** prefix + nome, controllato: niente che esca dai minecraft-*. */
+    /** prefix + name, checked: nothing outside minecraft-*. */
     public String name(String world) throws IOException {
         String n = world.startsWith(prefix) ? world : prefix + world;
         if (!n.startsWith(prefix) || !NAME.matcher(n).matches()) {
-            throw new IOException("nome non ammesso");
+            throw new IOException("name not allowed");
         }
         return n;
     }
@@ -53,7 +53,7 @@ public final class DockerHttp {
             return new Response(r.statusCode(), r.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("interrotto", e);
+            throw new IOException("interrupted", e);
         }
     }
 
