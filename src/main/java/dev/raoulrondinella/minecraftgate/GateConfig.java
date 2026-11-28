@@ -16,7 +16,7 @@ import java.util.function.Function;
  * Secrets: NAME or NAME_FILE (path of a file, for Docker secrets). Never logged.
  */
 public record GateConfig(
-        String appUrl, Duration appTimeout, Duration syncEvery, Duration worldsEvery,
+        String appUrl, Duration appTimeout, Duration syncEvery, Duration commandsEvery, Duration worldsEvery,
         String linkBase, Duration linkTtl,
         String waitServer, String lobbyServer, Duration waitTime,
         Limits.Settings limits,
@@ -29,9 +29,10 @@ public record GateConfig(
     public static final Map<String, String> DEFAULTS = new LinkedHashMap<>();
 
     static {
-        DEFAULTS.put("MC_ACCESS_URL", "http://minecraft-access:8080");
+        DEFAULTS.put("MC_ACCESS_URL", "http://minecraft_web:8081");
         DEFAULTS.put("MC_GATE_APP_TIMEOUT_MS", "2000");
-        DEFAULTS.put("MC_GATE_SYNC_SECONDS", "5");
+        DEFAULTS.put("MC_GATE_SYNC_SECONDS", "10");
+        DEFAULTS.put("MC_GATE_COMMANDS_SECONDS", "3");
         DEFAULTS.put("MC_GATE_WORLDS_SECONDS", "30");
         DEFAULTS.put("MC_GATE_LINK_BASE", "https://minecraft.raoulrondinella.dev/c/");
         DEFAULTS.put("MC_GATE_LINK_MINUTES", "15");
@@ -68,6 +69,7 @@ public record GateConfig(
                 get.apply("MC_ACCESS_URL"),
                 Duration.ofMillis(num.apply("MC_GATE_APP_TIMEOUT_MS")),
                 Duration.ofSeconds(num.apply("MC_GATE_SYNC_SECONDS")),
+                Duration.ofSeconds(num.apply("MC_GATE_COMMANDS_SECONDS")),
                 Duration.ofSeconds(num.apply("MC_GATE_WORLDS_SECONDS")),
                 get.apply("MC_GATE_LINK_BASE"),
                 Duration.ofMinutes(num.apply("MC_GATE_LINK_MINUTES")),

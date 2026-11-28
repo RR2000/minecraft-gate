@@ -6,37 +6,68 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 
 import java.io.IOException;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.URI;
-import java.net.URLEncoder;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** HTTP client for minecraft-access: base /api/gate/v1, Bearer token, JSON. */
+/** HTTP client for minecraft-access: base /api/plugin on the internal port, Bearer token, JSON. */
 public final class AccessClient {
     private static final Gson GSON = new Gson();
-    private final String base;
+    private static final Pattern URL = Pattern.compile("^(https?)://([^/:]+)(:[0-9]+)?(/.*)?$");
+    private final String scheme;
+    private final String host;
+    private final String port;
+    private final String path;
     private final String token;
     private final Duration timeout;
     private final HttpClient http;
 
     public AccessClient(String baseUrl, String token, Duration timeout) {
-        this.base = baseUrl.replaceAll("/+$", "") + "/api/gate/v1";
+        Matcher m = URL.matcher(baseUrl.replaceAll("/+$", ""));
+        if (!m.matches()) {
+            throw new IllegalArgumentException("MC_ACCESS_URL is not an http(s) URL");
+        }
+        this.scheme = m.group(1);
+        this.host = m.group(2);
+        this.port = m.group(3) == null ? "" : m.group(3);
+        this.path = (m.group(4) == null ? "" : m.group(4)) + "/api/plugin";
         this.token = token;
         this.timeout = timeout;
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
-    public Api.Player player(String name) throws IOException {
-        return parse(send("GET", "/players/" + enc(name), null), Api.Player.class);
+    /**
+     * Docker service names like "minecraft_web" are not valid host names for java.net.URI (underscore), so such a
+     * host is resolved here and the request goes to its address. The app checks port, source and token, not Host.
+     */
+    private URI uri(String rest) throws IOException {
+        String h = host;
+        if (h.indexOf('_') >= 0) {
+            InetAddress a = InetAddress.getByName(h);
+            h = a instanceof Inet6Address ? "[" + a.getHostAddress() + "]" : a.getHostAddress();
+        }
+        try {
+            return new URI(scheme + "://" + h + port + path + rest);
+        } catch (URISyntaxException e) {
+            throw new IOException("invalid URL", e);
+        }
     }
 
-    public Api.Sync sync(String cursor) throws IOException {
-        String q = cursor == null ? "" : "?since=" + enc(cursor);
-        return parse(send("GET", "/sync" + q, null), Api.Sync.class);
+    public Api.Names names(long after) throws IOException {
+        Api.Names n = parse(send("GET", "/names?after=" + after, null), Api.Names.class);
+        if (n == null || n.names() == null) {
+            throw new IOException("invalid answer");
+        }
+        return n;
     }
 
     public List<Api.Command> commands() throws IOException {
@@ -44,23 +75,26 @@ public final class AccessClient {
         return c == null || c.commands() == null ? List.of() : c.commands();
     }
 
-    public void commandResult(String id, boolean ok, String message) throws IOException {
+    /** result: done | failed; message at most 500 characters, shown in the panel. */
+    public void commandResult(long id, boolean ok, String message) throws IOException {
         JsonObject o = new JsonObject();
-        o.addProperty("ok", ok);
-        o.addProperty("message", message);
-        send("POST", "/commands/" + enc(id), o);
+        o.addProperty("result", ok ? "done" : "failed");
+        if (message != null) {
+            o.addProperty("message", message.length() > 500 ? message.substring(0, 500) : message);
+        }
+        send("POST", "/commands/" + id, o);
     }
 
-    public void worlds(JsonObject body) throws IOException {
-        send("POST", "/worlds", body);
+    public void status(JsonObject body) throws IOException {
+        send("POST", "/status", body);
     }
 
-    public void events(JsonObject body) throws IOException {
-        send("POST", "/events", body);
+    public void refused(JsonObject body) throws IOException {
+        send("POST", "/refused", body);
     }
 
     private String send(String method, String path, JsonElement body) throws IOException {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
+        HttpRequest.Builder b = HttpRequest.newBuilder(uri(path))
                 .timeout(timeout)
                 .header("Authorization", "Bearer " + token)
                 .header("Accept", "application/json");
@@ -79,13 +113,10 @@ public final class AccessClient {
         }
         if (r.statusCode() / 100 != 2) {
             // the body is never logged (it may contain data): the status code is enough
-            throw new IOException(method + " " + path.replaceAll("/players/.*", "/players/<name>") + ": HTTP " + r.statusCode());
+            int q = path.indexOf('?');
+            throw new IOException(method + " " + (q < 0 ? path : path.substring(0, q)) + ": HTTP " + r.statusCode());
         }
         return r.body().isEmpty() ? "{}" : r.body();
-    }
-
-    static String enc(String s) {
-        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static <T> T parse(String json, Class<T> type) throws IOException {

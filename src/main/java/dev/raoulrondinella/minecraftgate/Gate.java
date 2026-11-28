@@ -9,7 +9,6 @@ import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
-import com.velocitypowered.api.event.player.GameProfileRequestEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.proxy.Player;
@@ -23,20 +22,22 @@ import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
 /**
- * The gate. On every join it asks minecraft-access whether the name is active (falling back to the local copy when
- * the app is down); anyone who is not goes to the waiting room with a signed link, without commands or worlds, and is
- * sent away after a few minutes. Every few seconds it asks the app what changed: approvals (move to the lobby or
- * /login), bans, passwords.
+ * The gate. On every join it asks minecraft-access what changed (GET /names after the last version) and decides from
+ * its local copy, which also covers the app being down. Anyone who is not active goes to the waiting room with a
+ * signed link, without commands or worlds, and is sent away after a few minutes. The same sync runs every few
+ * seconds: approvals (move to the lobby or /login), suspensions, passwords, operator flags.
  *
  * Order with the other plugins (priority Short.MAX_VALUE, above PostOrder.FIRST): PreLogin runs before LibreLogin
  * (LAST, which skips denied logins); ServerPreConnect runs before AutoStopper (NORMAL, which only looks at the server
@@ -45,18 +46,8 @@ import java.util.regex.Pattern;
 final class Gate {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
 
-    /** What the app said about a name, kept between PreLogin and Login. */
-    private static final class Lookup {
-        final Api.Player player;
-        final boolean fromCache;
-        final Instant at = Instant.now();
-        volatile UUID mojang;
-
-        Lookup(Api.Player player, boolean fromCache) {
-            this.player = player;
-            this.fromCache = fromCache;
-        }
-    }
+    /** A join between PreLogin and Login. */
+    private record Lookup(String name, Instant at, boolean fromCache) {}
 
     private final Object plugin;
     private final ProxyServer server;
@@ -70,7 +61,10 @@ final class Gate {
     private final SecurityEvents events;
     private final Map<String, Lookup> lookups = new ConcurrentHashMap<>();
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
-    private final AtomicBoolean syncing = new AtomicBoolean();
+    /** passwords not written to LibreLogin yet (failed write): retried every round, memory only */
+    private final Map<String, Api.Name> passwordRetry = new ConcurrentHashMap<>();
+    private final Object syncLock = new Object();
+    private volatile BiConsumer<String, Boolean> operatorHandler = (n, v) -> { };
     private volatile boolean appDown;
     private volatile Instant lastAppWarning = Instant.EPOCH;
 
@@ -88,12 +82,20 @@ final class Gate {
         this.limits = new Limits(cfg.limits(), Clock.systemUTC());
     }
 
+    void onOperatorChange(BiConsumer<String, Boolean> handler) {
+        this.operatorHandler = handler;
+    }
+
     private static String key(String name) {
         return name.toLowerCase(Locale.ROOT);
     }
 
     Optional<Session> session(String name) {
         return sessions.values().stream().filter(s -> s.name.equalsIgnoreCase(name)).findFirst();
+    }
+
+    Collection<Session> sessions() {
+        return sessions.values();
     }
 
     // ---------------------------------------------------------------- joining
@@ -104,12 +106,14 @@ final class Gate {
             return null;
         }
         InetAddress addr = e.getConnection().getRemoteAddress().getAddress();
+        String ip = addr.getHostAddress();
         String ipKey = Net.limitKey(addr);
         String net = Net.reduced(addr);
+        String name = e.getUsername();
         switch (limits.attempt(ipKey)) {
             case STARTED -> {
                 log.warn("burst of joins from {}: blocked for {} min", net, cfg.limits().burstBlock().toMinutes());
-                events.add("burst", null, null, net);
+                events.add("too_many_attempts", NAME.matcher(name).matches() ? name : null, ip);
                 e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.burst()));
                 return null;
             }
@@ -119,58 +123,29 @@ final class Gate {
             }
             default -> { }
         }
-        String name = e.getUsername();
         if (!NAME.matcher(name).matches()) {
             return null; // LibreLogin rejects invalid names with its own message
         }
         return EventTask.async(() -> {
-            Lookup l = lookup(name);
-            String state = l.player.state();
-            if (Api.BANNED.equals(state)) {
-                events.add("denied", "banned", name, net);
-                log.info("join denied from {}: banned", net);
+            boolean fresh = syncNow();
+            String status = cache.status(name);
+            if (Api.SUSPENDED.equals(status)) {
+                events.add("suspended", name, ip);
+                log.info("join denied from {}: suspended", net);
                 e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.banned()));
                 return;
             }
-            if (Api.RESERVED.equals(state)) {
-                events.add("denied", "reserved", name, net);
+            if (Api.RESERVED.equals(status)) {
+                events.add("reserved", name, ip);
                 log.info("join denied from {}: reserved name", net);
                 e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.reserved()));
                 return;
             }
-            if (l.player.active() && Api.OFFLINE.equals(l.player.kind())) {
-                // before LibreLogin looks at the name: the offline account must already exist with its password,
-                // otherwise the Mojang owner of the same name would be auto-registered as premium
-                applyPassword(l.player);
-            }
-            lookups.put(key(name), l);
+            // an active offline name already has its LibreLogin account with the password (written by the sync,
+            // before LibreLogin looks at the name: otherwise the Mojang owner of the same name would be
+            // auto-registered as premium)
+            lookups.put(key(name), new Lookup(name, Instant.now(), !fresh));
         });
-    }
-
-    /** Ask the app; if it does not answer, use the local copy (which has no passwords). */
-    private Lookup lookup(String name) {
-        try {
-            Api.Player p = client.player(name);
-            if (p == null || p.state() == null) {
-                throw new IOException("empty answer");
-            }
-            cache.put(p);
-            appUp();
-            return new Lookup(p, false);
-        } catch (IOException | RuntimeException ex) {
-            appDown(ex);
-            WhitelistCache.Entry en = cache.get(name);
-            String state = cache.state(name);
-            return new Lookup(new Api.Player(en != null ? en.name() : name, state, en != null ? en.kind() : null, null), true);
-        }
-    }
-
-    @Subscribe(priority = Short.MAX_VALUE)
-    public void onProfile(GameProfileRequestEvent e) {
-        Lookup l = lookups.get(key(e.getUsername()));
-        if (l != null && e.isOnlineMode()) {
-            l.mojang = e.getOriginalProfile().getId();
-        }
     }
 
     @Subscribe(priority = Short.MAX_VALUE)
@@ -181,52 +156,49 @@ final class Gate {
         Player p = e.getPlayer();
         Lookup l = lookups.remove(key(p.getUsername()));
         if (l == null) {
-            WhitelistCache.Entry en = cache.get(p.getUsername());
-            l = new Lookup(new Api.Player(p.getUsername(), cache.state(p.getUsername()), en == null ? null : en.kind(), null), true);
+            l = new Lookup(p.getUsername(), Instant.now(), true);
         }
         InetAddress addr = p.getRemoteAddress().getAddress();
+        String ip = addr.getHostAddress();
         String ipKey = Net.limitKey(addr);
         String net = Net.reduced(addr);
         boolean premium = p.isOnlineMode();
-        if (l.player.active()) {
-            String kind = l.player.kind();
-            if (Api.PREMIUM.equals(kind) && !premium || Api.OFFLINE.equals(kind) && premium) {
-                events.add("denied", "kind_mismatch", p.getUsername(), net);
+        WhitelistCache.Entry en = cache.get(p.getUsername());
+        if (en != null && en.active()) {
+            if (en.premium() && !premium || !en.premium() && premium) {
+                events.add(en.premium() ? "premium_name_offline" : "offline_name_premium", p.getUsername(), ip);
                 log.info("join denied from {}: wrong account type", net);
                 e.setResult(ResultedEvent.ComponentResult.denied(premium ? Messages.needsOffline() : Messages.needsPremium()));
                 return;
             }
-            sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ipKey, net, premium, l.at, false));
+            sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), false));
             return;
         }
-        if (Api.BANNED.equals(l.player.state())) {
-            e.setResult(ResultedEvent.ComponentResult.denied(Messages.banned()));
-            return;
-        }
-        if (Api.RESERVED.equals(l.player.state())) {
-            e.setResult(ResultedEvent.ComponentResult.denied(Messages.reserved()));
+        if (en != null && (Api.SUSPENDED.equals(en.status()) || Api.RESERVED.equals(en.status()))) {
+            e.setResult(ResultedEvent.ComponentResult.denied(
+                    Api.SUSPENDED.equals(en.status()) ? Messages.banned() : Messages.reserved()));
             return;
         }
         if (!limits.enterPending(ipKey)) {
-            events.add("denied", "wait_limit", p.getUsername(), net);
+            events.add("waiting_room_full", p.getUsername(), ip);
             log.info("waiting room full for {} (waiting: {})", net, limits.pendingTotal());
             e.setResult(ResultedEvent.ComponentResult.denied(Messages.tooMany()));
-            cleanupLater(p.getUsername(), l.at);
+            cleanupLater(p.getUsername(), l.at());
             return;
         }
         if (!limits.issueLink(ipKey)) {
             limits.leavePending(ipKey);
-            events.add("denied", "link_limit", p.getUsername(), net);
+            events.add("too_many_links", p.getUsername(), ip);
             log.info("too many links this hour from {}", net);
             e.setResult(ResultedEvent.ComponentResult.denied(Messages.tooMany()));
-            cleanupLater(p.getUsername(), l.at);
+            cleanupLater(p.getUsername(), l.at());
             return;
         }
-        Session s = new Session(p.getUniqueId(), p.getUsername(), ipKey, net, premium, l.at, true);
-        s.link = cfg.linkBase() + tokens.issue(p.getUsername(), premium, p.getUniqueId(), l.mojang);
+        Session s = new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), true);
+        s.link = cfg.linkBase() + tokens.issue(p.getUsername(), premium);
         sessions.put(p.getUniqueId(), s);
-        log.info("new player waiting from {} ({}){}", net, premium ? "premium" : "offline",
-                l.fromCache ? ", app down" : "");
+        log.info("new player waiting from {} ({}{}){}", net, premium ? "premium" : "offline",
+                en == null ? "" : ", " + en.status(), l.fromCache() ? ", app down" : "");
     }
 
     @Subscribe
@@ -339,35 +311,56 @@ final class Gate {
     void onWrongPassword(UUID uuid) {
         Session s = sessions.get(uuid);
         if (s != null) {
-            events.add("wrong_password", null, s.name, s.net);
+            events.add("wrong_password", s.name, s.ip);
         }
     }
 
     // ---------------------------------------------------------------- sync with the app
 
-    /** One round: changes from the app (approvals, bans, passwords) and the security events to send. */
-    void syncOnce() {
-        if (!syncing.compareAndSet(false, true)) {
-            return;
-        }
-        try {
-            Api.Sync sync = client.sync(cache.cursor());
-            appUp();
-            cache.apply(sync);
-            if (sync.players() != null) {
-                for (Api.Player p : sync.players()) {
-                    handleChange(p);
+    /** Asks the app what changed and applies it. false if the app did not answer (the local copy stays). */
+    boolean syncNow() {
+        synchronized (syncLock) {
+            try {
+                Api.Names page;
+                do {
+                    page = client.names(cache.cursor());
+                    List<WhitelistCache.Entry> before = cache.apply(page);
+                    for (int i = 0; i < page.names().size(); i++) {
+                        handleChange(page.names().get(i), before.get(i));
+                    }
+                } while (page.more() && !page.names().isEmpty());
+                appUp();
+                return true;
+            } catch (IOException | RuntimeException ex) {
+                appDown(ex);
+                return false;
+            } finally {
+                passwordRetry.values().forEach(this::applyPassword);
+                for (WhitelistCache.Entry en : cache.operatorChanges()) {
+                    boolean want = en.operator() && en.active();
+                    operatorHandler.accept(en.name(), want);
+                    cache.markOperatorApplied(en.name(), want);
+                }
+                try {
+                    cache.saveIfDirty();
+                } catch (IOException ex) {
+                    log.warn("local copy not saved: {}", ex.getMessage());
                 }
             }
-            cache.saveIfDirty();
-            events.flush(client);
-        } catch (IOException | RuntimeException ex) {
-            appDown(ex);
-        } finally {
-            limits.sweep();
-            dropAbandonedJoins();
-            syncing.set(false);
         }
+    }
+
+    /** One periodic round: sync, refused logins, housekeeping. */
+    void roundOnce() {
+        if (syncNow()) {
+            try {
+                events.flush(client);
+            } catch (IOException ex) {
+                appDown(ex);
+            }
+        }
+        limits.sweep();
+        dropAbandonedJoins();
     }
 
     /**
@@ -378,18 +371,17 @@ final class Gate {
         Instant old = Instant.now().minusSeconds(120);
         for (Map.Entry<String, Lookup> e : lookups.entrySet()) {
             Lookup l = e.getValue();
-            if (!l.at.isBefore(old) || !lookups.remove(e.getKey(), l)) {
-                continue;
+            if (l.at().isBefore(old) && lookups.remove(e.getKey(), l)) {
+                cleanupLater(l.name(), l.at());
             }
-            cleanupLater(l.player.name(), l.at);
         }
     }
 
-    private void handleChange(Api.Player p) {
-        if (p.active() && Api.OFFLINE.equals(p.kind())) {
-            applyPassword(p);
+    private void handleChange(Api.Name n, WhitelistCache.Entry old) {
+        if (n.active() && !n.premium() && n.password() != null) {
+            applyPassword(n);
         }
-        Optional<Session> os = session(p.name());
+        Optional<Session> os = session(n.name());
         if (os.isEmpty()) {
             return;
         }
@@ -399,19 +391,38 @@ final class Gate {
             return;
         }
         Player player = op.get();
-        if (p.active()) {
+        if (n.active()) {
             if (s.pending) {
-                promote(s, player, p);
+                promote(s, player, n.premium());
             }
-        } else if (Api.BANNED.equals(p.state())) {
+        } else if (Api.SUSPENDED.equals(n.status())) {
             player.disconnect(Messages.banned());
         } else if (!s.pending) {
             player.disconnect(Messages.revoked());
         }
     }
 
-    private void promote(Session s, Player player, Api.Player p) {
-        if (Api.PREMIUM.equals(p.kind()) != s.premium) {
+    /** "lobby" command from the panel: after a fresh sync, a waiting approved player goes on. */
+    boolean promoteIfApproved(String name) {
+        syncNow();
+        Optional<Session> os = session(name);
+        WhitelistCache.Entry en = cache.get(name);
+        if (os.isEmpty() || en == null || !en.active()) {
+            return false;
+        }
+        Session s = os.get();
+        Optional<Player> p = server.getPlayer(s.uuid);
+        if (s.pending && p.isPresent()) {
+            promote(s, p.get(), en.premium());
+        }
+        return true;
+    }
+
+    private synchronized void promote(Session s, Player player, boolean premiumName) {
+        if (!s.pending) {
+            return;
+        }
+        if (premiumName != s.premium) {
             player.disconnect(Messages.approvedOtherKind());
             return;
         }
@@ -427,25 +438,27 @@ final class Gate {
         }
     }
 
-    private void applyPassword(Api.Player p) {
-        Api.Password pw = p.password();
-        if (pw == null || pw.hash() == null || pw.version() <= cache.appliedPasswordVersion(p.name())) {
+    private void applyPassword(Api.Name n) {
+        if (n.version() <= cache.appliedPasswordVersion(n.name())) {
+            passwordRetry.remove(key(n.name()));
             return;
         }
-        if (!Bcrypt.valid(pw.hash())) {
+        if (!Bcrypt.valid(n.password())) {
             log.warn("invalid password hash from the app: ignored");
+            passwordRetry.remove(key(n.name()));
             return;
         }
         try {
-            LibreLoginBridge.Applied r = ll.applyPassword(p.name(), pw.hash());
+            LibreLoginBridge.Applied r = ll.applyPassword(n.name(), n.password());
+            passwordRetry.remove(key(n.name()));
             if (r == LibreLoginBridge.Applied.PREMIUM_CONFLICT) {
                 log.warn("password not applied: the name is premium in LibreLogin");
-                events.add("denied", "premium_conflict", p.name(), null);
                 return;
             }
-            cache.markPasswordApplied(p.name(), pw.version());
+            cache.markPasswordApplied(n.name(), n.version());
         } catch (RuntimeException ex) {
-            log.warn("password not written to LibreLogin: {}", ex.getClass().getSimpleName());
+            passwordRetry.put(key(n.name()), n);
+            log.warn("password not written to LibreLogin, retrying: {}", ex.getClass().getSimpleName());
         }
     }
 
@@ -458,7 +471,8 @@ final class Gate {
 
     private void appDown(Exception ex) {
         if (!appDown || lastAppWarning.isBefore(Instant.now().minus(Duration.ofMinutes(10)))) {
-            log.warn("minecraft-access is not answering ({}): using the local copy ({} names)", ex.getMessage(), cache.size());
+            log.warn("minecraft-access is not answering ({}): using the local copy ({} active names)", ex.getMessage(),
+                    cache.activeCount());
             lastAppWarning = Instant.now();
         }
         appDown = true;

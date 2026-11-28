@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+Aligned to the plugin API published by minecraft-access (base /api/plugin on port 8081):
+- GET /names?after=<version> (on every join and every 10 s) instead of a per-name lookup; statuses reserved,
+  requested, active, rejected, suspended; operator flag from the names (RCON, sleeping worlds on wake-up).
+- Commands lobby, kick, wake, sleep, backup with {"result": "done"|"failed"}; a command handed out again gets the
+  stored result instead of running twice.
+- POST /status (proxy, worlds online/starting/asleep/off, players and their world) and POST /refused.
+- Game links "v1.<payload>.<hmac>" with the compact payload n/p/u/e/r of the app (checked on the bench with the app's
+  own read_link_token).
+- Host names with "_" (the swarm service minecraft_web) are resolved by the plugin: java.net.URI refuses them.
+
 ## 1.0.0
 
 First version: whitelist from minecraft-access with a local copy, waiting room with a signed link, per-address

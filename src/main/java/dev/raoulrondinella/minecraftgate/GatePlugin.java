@@ -74,16 +74,17 @@ public final class GatePlugin {
         SecurityEvents events = new SecurityEvents();
         gate = new Gate(this, server, log, cfg, client, cache, ll, events);
         ll.onWrongPassword(gate::onWrongPassword);
-        commands = new AdminCommands(server, log, cfg, runtime, client, gate, cache, dataDir);
-        WorldStatus worlds = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
+        commands = new AdminCommands(server, log, cfg, runtime, client, gate, dataDir);
+        gate.onOperatorChange(commands::setOperator);
+        WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
         server.getEventManager().register(this, gate);
-        server.getScheduler().buildTask(this, () -> {
-            gate.syncOnce();
-            commands.pollOnce();
-        }).delay(1, TimeUnit.SECONDS).repeat(cfg.syncEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
-        server.getScheduler().buildTask(this, worlds::sendOnce)
+        server.getScheduler().buildTask(this, gate::roundOnce)
+                .delay(1, TimeUnit.SECONDS).repeat(cfg.syncEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
+        server.getScheduler().buildTask(this, commands::pollOnce)
+                .delay(2, TimeUnit.SECONDS).repeat(cfg.commandsEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
+        server.getScheduler().buildTask(this, status::sendOnce)
                 .delay(5, TimeUnit.SECONDS).repeat(cfg.worldsEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
-        log.info("minecraft-gate ready: {} names in the local copy, waiting server \"{}\", {} worlds, docker {}", cache.size(),
+        log.info("minecraft-gate ready: {} active names in the local copy, waiting server \"{}\", {} worlds, docker {}", cache.activeCount(),
                 cfg.waitServer(), cfg.worlds().size(), runtime == ContainerRuntime.OFF ? "off" : "via socket-proxy");
     }
 

@@ -18,7 +18,7 @@ class GateConfigTest {
     @Test
     void defaultsAndVariables() throws Exception {
         GateConfig c = GateConfig.from(Map.of("MC_GATE_WAIT_MINUTES", "7", "MC_GATE_WORLDS", " a, b ,,c ")::get);
-        assertEquals("http://minecraft-access:8080", c.appUrl());
+        assertEquals("http://minecraft_web:8081", c.appUrl());
         assertEquals(Duration.ofMinutes(7), c.waitTime());
         assertEquals(List.of("a", "b", "c"), c.worlds());
         assertEquals("waiting", c.waitServer());

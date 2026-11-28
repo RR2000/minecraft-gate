@@ -4,30 +4,29 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 /**
- * Denied attempts, wrong passwords and bursts, for the app's panel (POST /events on every sync round).
- * At most 500 events in memory: if the app stays down for long the oldest are lost.
+ * Refused logins for the app's panel (POST /refused on every round): denied joins, wrong passwords, bursts. The app
+ * turns the address into a keyed fingerprint at once and detects bursts itself. At most 500 in memory: if the app
+ * stays down for long the oldest are lost. Addresses only go to the app, never to the logs.
  */
 final class SecurityEvents {
     private static final int MAX = 500;
     private final ConcurrentLinkedDeque<JsonObject> queue = new ConcurrentLinkedDeque<>();
 
-    /** type: denied | burst | wrong_password. reason: reserved, banned, wait_limit, link_limit, kind_mismatch, premium_conflict */
-    void add(String type, String reason, String name, String net) {
+    /**
+     * reason: reserved, suspended, premium_name_offline, offline_name_premium, waiting_room_full, too_many_links,
+     * too_many_attempts, wrong_password.
+     */
+    void add(String reason, String name, String ip) {
         JsonObject e = new JsonObject();
-        e.addProperty("at", Instant.now().toString());
-        e.addProperty("type", type);
-        if (reason != null) {
-            e.addProperty("reason", reason);
-        }
         if (name != null) {
             e.addProperty("name", name);
         }
-        if (net != null) {
-            e.addProperty("net", net);
+        e.addProperty("reason", reason);
+        if (ip != null) {
+            e.addProperty("ip", ip);
         }
         queue.addLast(e);
         while (queue.size() > MAX) {
@@ -36,22 +35,21 @@ final class SecurityEvents {
     }
 
     void flush(AccessClient client) throws IOException {
-        if (queue.isEmpty()) {
-            return;
-        }
-        JsonArray batch = new JsonArray();
-        for (int i = 0; i < 100 && !queue.isEmpty(); i++) {
-            batch.add(queue.pollFirst());
-        }
-        JsonObject body = new JsonObject();
-        body.add("events", batch);
-        try {
-            client.events(body);
-        } catch (IOException e) {
-            for (int i = batch.size() - 1; i >= 0; i--) {
-                queue.addFirst(batch.get(i).getAsJsonObject());
+        while (!queue.isEmpty()) {
+            JsonArray batch = new JsonArray();
+            for (int i = 0; i < 200 && !queue.isEmpty(); i++) {
+                batch.add(queue.pollFirst());
             }
-            throw e;
+            JsonObject body = new JsonObject();
+            body.add("attempts", batch);
+            try {
+                client.refused(body);
+            } catch (IOException e) {
+                for (int i = batch.size() - 1; i >= 0; i--) {
+                    queue.addFirst(batch.get(i).getAsJsonObject());
+                }
+                throw e;
+            }
         }
     }
 }
