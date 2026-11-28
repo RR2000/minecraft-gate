@@ -1,0 +1,36 @@
+name: release
+
+# Un tag vX.Y.Z = una release con il jar a versione fissa (minecraft-gate-X.Y.Z.jar) e il suo SHA256.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 25 per compilare (l'API di Velocity 4.3 e' Java 25), 21 per far girare Gradle 9.0 (l'ultima e' quella di default)
+          java-version: |
+            25
+            21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: build
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          ./gradlew --no-daemon -PgateVersion="$v" test jar
+          cd build/libs
+          sha256sum "minecraft-gate-$v.jar" > "minecraft-gate-$v.jar.sha256"
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --title "minecraft-gate $v" --notes-file CHANGELOG.md \
+            "build/libs/minecraft-gate-$v.jar" "build/libs/minecraft-gate-$v.jar.sha256"
