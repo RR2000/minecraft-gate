@@ -5,11 +5,11 @@
 On develop (`/home/raoul/mc-prova`, docker network `mc-prova`, Velocity on `127.0.0.1:25599`):
 `minecraft-proxy` (Velocity 4.3.1, LibreLogin, AutoStopper, minecraft-gate), `minecraft-login`, `minecraft-waiting`
 and `minecraft-lobby` (PicoLimbo), `minecraft-docker` (socket-proxy), `minecraft-sbambapuncs` (Paper, stopped),
-`minecraft-backup` (fake), `minecraft-access` (the fake app from `test/fake-access`).
+`minecraft-backup` (fake), `minecraft_web` (the fake app from `test/fake-access`, with the app's own `game.py`).
 
 The client is `tools/mcping.py --join` from ferraglia: offline, protocol 1.20.1, prints chat, links, server switches
 and disconnects, sends commands at given times. The fake app is driven from develop inside its container
-(`/test/approve`, `/test/state`, `/test/reserve`, `/test/command`, `/test/down`, `/test/dump`).
+(`/test/approve`, `/test/state`, `/test/command`, `/test/link`, `/test/down`, `/test/dump`).
 
 ```
 python3 -I mcping.py --join fgx_alpha lobby.raoulrondinella.dev 127.0.0.1 25599 30 8 "server sbambapuncs"
@@ -40,14 +40,15 @@ launcher). For each test: what to do, what must happen. With the game in Italian
 6. **Reserved name.** Try a crew name that has not been claimed: out right away with "This name is reserved".
 7. **Wrong account type.** An active premium name used by an offline client: Mojang is required, the client cannot
    join. An active offline name used by an original account with the same name: it only gets in with the password.
-8. **App down.** Stop `minecraft-access`: active players still get in; a stranger goes to the waiting room with a
+8. **App down.** Stop the app (`minecraft_web`): active players still get in; a stranger goes to the waiting room with a
    link (the site does not answer until the app is back); in the proxy log a single "minecraft-access is not
    answering" warning.
-9. **Panel.** Wake and sleep a world (whoever is inside goes back to the lobby), kick, ban (disconnected right away,
-   cannot join again), operator on/off (running worlds right away, the others when they wake), backup now (result
-   with the exit code).
+9. **Panel.** Wake and sleep a world (whoever is inside goes back to the lobby), kick, suspend (disconnected right
+   away, cannot join again), operator on/off (running worlds right away, the others when they wake), backup now
+   (result with the exit code).
 10. **Limits.** From the same address a third stranger while two are waiting: "Too many requests from your network".
-    Many joins in one minute: "Too many attempts" and a `burst` event in the panel.
+    Many joins in one minute: "Too many attempts"; the panel shows the refused logins (and the app raises its burst
+    alarm).
 
 What to check in the proxy log (`docker logs minecraft-proxy`): the plugin never logs player names, full addresses
 (only `x.y.z.0/24`), hashes or tokens. Velocity itself logs player names on connect/disconnect while

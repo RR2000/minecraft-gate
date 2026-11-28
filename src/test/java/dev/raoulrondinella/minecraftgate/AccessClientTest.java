@@ -15,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The README contract against a fake server. */
+/** The minecraft-access plugin API (examples from its README) against a fake server. */
 class AccessClientTest {
     HttpServer http;
     final List<String> seen = new CopyOnWriteArrayList<>();
@@ -32,18 +32,22 @@ class AccessClientTest {
             String out;
             int code = 200;
             if (!"Bearer secret".equals(auth)) {
-                code = 401;
-                out = "{}";
-            } else if (path.equals("/api/gate/v1/players/Pippo_1")) {
-                out = "{\"name\":\"Pippo_1\",\"state\":\"active\",\"kind\":\"offline\",\"password\":{\"hash\":\"h\",\"version\":3}}";
-            } else if (path.equals("/api/gate/v1/sync")) {
-                out = "{\"cursor\":\"42\",\"full\":false,\"players\":[{\"name\":\"Steve\",\"state\":\"active\",\"kind\":\"premium\"}],"
-                        + "\"reserved\":[\"Rugger\"]}";
-            } else if (path.equals("/api/gate/v1/commands")) {
-                out = "{\"commands\":[{\"id\":\"c1\",\"action\":\"wake\",\"target\":\"sbambapuncs\",\"args\":{}}]}";
-            } else {
+                code = 404;
                 out = "";
-                code = 204;
+            } else if (path.equals("/api/plugin/names")) {
+                out = """
+                        {"version": 57, "more": false, "names": [
+                          {"name": "Friend_1", "premium": false, "uuid": "1b9c0000-0000-3000-8000-000000000000",
+                           "status": "active", "active": true, "operator": false,
+                           "password": "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy", "version": 57,
+                           "librelogin": {"algo": "BCrypt-2A", "salt": "N9qo8uLOickgx2ZMRZoMye",
+                                          "hash": "10$IjZAgcfl7p92ldGxad68LJZdL17lhWy"}}]}""";
+            } else if (path.equals("/api/plugin/commands")) {
+                out = """
+                        {"commands": [{"id": 12, "kind": "lobby", "args": {"name": "Friend_1"},
+                                       "created_at": "2026-11-28T18:00:00+00:00"}]}""";
+            } else {
+                out = "{\"ok\": true}";
             }
             byte[] b = out.getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(code, b.length == 0 ? -1 : b.length);
@@ -63,40 +67,43 @@ class AccessClientTest {
 
     @Test
     void contract() throws Exception {
-        Api.Player p = client.player("Pippo_1");
-        assertTrue(p.active());
-        assertEquals("offline", p.kind());
-        assertEquals(3, p.password().version());
-
-        Api.Sync s = client.sync("41");
-        assertEquals("42", s.cursor());
-        assertEquals("Steve", s.players().get(0).name());
-        assertEquals(List.of("Rugger"), s.reserved());
-        assertTrue(seen.get(1).startsWith("GET /api/gate/v1/sync?since=41"), seen.get(1));
+        Api.Names n = client.names(56);
+        assertEquals(57, n.version());
+        Api.Name f = n.names().get(0);
+        assertTrue(f.active());
+        assertFalse(f.premium());
+        assertEquals(57, f.version());
+        assertEquals("BCrypt-2A", f.librelogin().algo());
+        Bcrypt.LibreLoginHash ours = Bcrypt.toLibreLogin(f.password());
+        assertEquals(f.librelogin().salt(), ours.salt(), "our split equals the app's");
+        assertEquals(f.librelogin().hash(), ours.hash());
+        assertTrue(seen.get(0).startsWith("GET /api/plugin/names?after=56"), seen.get(0));
 
         Api.Command c = client.commands().get(0);
-        assertEquals("wake", c.action());
-        client.commandResult("c1", true, "acceso");
-        assertTrue(seen.get(3).startsWith("POST /api/gate/v1/commands/c1 {\"ok\":true,\"message\":\"acceso\"}"), seen.get(3));
+        assertEquals(12, c.id());
+        assertEquals("lobby", c.kind());
+        assertEquals("Friend_1", c.args().get("name").getAsString());
+        client.commandResult(12, true, null);
+        assertTrue(seen.get(2).startsWith("POST /api/plugin/commands/12 {\"result\":\"done\"}"), seen.get(2));
+        client.commandResult(13, false, "x".repeat(600));
+        assertTrue(seen.get(3).contains("\"result\":\"failed\",\"message\":\"" + "x".repeat(500) + "\"}"), "500 characters at most");
 
-        JsonObject w = new JsonObject();
-        w.addProperty("at", "x");
-        client.worlds(w);
-        client.events(w);
-        assertTrue(seen.get(4).startsWith("POST /api/gate/v1/worlds"));
-        assertTrue(seen.get(5).startsWith("POST /api/gate/v1/events"));
+        client.status(new JsonObject());
+        client.refused(new JsonObject());
+        assertTrue(seen.get(4).startsWith("POST /api/plugin/status"));
+        assertTrue(seen.get(5).startsWith("POST /api/plugin/refused"));
     }
 
     @Test
     void wrongToken() {
         AccessClient bad = new AccessClient("http://127.0.0.1:" + http.getAddress().getPort(), "other", Duration.ofSeconds(2));
-        IOException e = assertThrows(IOException.class, () -> bad.player("Pippo_1"));
-        assertFalse(e.getMessage().contains("Pippo_1"), "no names in error messages");
+        IOException e = assertThrows(IOException.class, () -> bad.names(0));
+        assertEquals("GET /names: HTTP 404", e.getMessage(), "no query strings or data in error messages");
     }
 
     @Test
     void appDown() {
         AccessClient down = new AccessClient("http://127.0.0.1:1", "secret", Duration.ofMillis(300));
-        assertThrows(IOException.class, () -> down.sync(null));
+        assertThrows(IOException.class, () -> down.names(0));
     }
 }

@@ -16,20 +16,22 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * Panel commands from the app's queue (GET /commands), one at a time on a separate thread, result sent with
- * POST /commands/{id}. Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
+ * Panel commands from the app's queue (GET /commands: lobby, kick, wake, sleep, backup), one at a time on a separate
+ * thread, result sent with POST /commands/{id}. Operator flags come with the names and are applied here too.
+ * Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
  */
 final class AdminCommands {
     private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -43,26 +45,32 @@ final class AdminCommands {
     private final ContainerRuntime runtime;
     private final AccessClient client;
     private final Gate gate;
-    private final WhitelistCache cache;
     private final Path opsFile;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "minecraft-gate-commands");
         t.setDaemon(true);
         return t;
     });
-    private final Set<String> seen = Collections.synchronizedSet(new LinkedHashSet<>());
+    /** commands queued or running in this process */
+    private final Set<Long> running = ConcurrentHashMap.newKeySet();
+    /** results already computed: a command handed out again (result not delivered) is not run twice */
+    private final Map<Long, Outcome> done = new LinkedHashMap<>(64, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Outcome> eldest) {
+            return size() > 500;
+        }
+    };
     /** operator changes for sleeping worlds, applied when they wake up: world -> name -> yes/no */
     private final Map<String, Map<String, Boolean>> pendingOps = new LinkedHashMap<>();
 
     AdminCommands(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
-                  Gate gate, WhitelistCache cache, Path dataDir) {
+                  Gate gate, Path dataDir) {
         this.server = server;
         this.log = log;
         this.cfg = cfg;
         this.runtime = runtime;
         this.client = client;
         this.gate = gate;
-        this.cache = cache;
         this.opsFile = dataDir.resolve("pending-ops.json");
         loadOps();
     }
@@ -76,13 +84,16 @@ final class AdminCommands {
             return; // the sync already reports the app being down
         }
         for (Api.Command c : list) {
-            if (c.id() == null || !seen.add(c.id())) {
+            Outcome known;
+            synchronized (done) {
+                known = done.get(c.id());
+            }
+            if (known != null) {
+                worker.submit(() -> report(c.id(), known));
                 continue;
             }
-            synchronized (seen) {
-                while (seen.size() > 1000) {
-                    seen.remove(seen.iterator().next());
-                }
+            if (!running.add(c.id())) {
+                continue;
             }
             worker.submit(() -> {
                 Outcome o;
@@ -91,81 +102,67 @@ final class AdminCommands {
                 } catch (IOException | RuntimeException e) {
                     o = new Outcome(false, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
                 }
-                log.info("command {} {}: {}", c.action(), o.ok() ? "ok" : "failed", o.message());
+                log.info("command {} {}: {}", c.kind(), o.ok() ? "done" : "failed", o.message());
+                synchronized (done) {
+                    done.put(c.id(), o);
+                }
+                running.remove(c.id());
                 report(c.id(), o);
             });
         }
     }
 
-    private void report(String id, Outcome o) {
-        for (int i = 0; i < 3; i++) {
-            try {
-                client.commandResult(id, o.ok(), o.message());
-                return;
-            } catch (IOException e) {
-                try {
-                    Thread.sleep(5000);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
+    private void report(long id, Outcome o) {
+        try {
+            client.commandResult(id, o.ok(), o.message());
+        } catch (IOException e) {
+            // the app hands the command out again after 2 minutes: the stored result is sent then
+            log.warn("command result not delivered to the app: {}", e.getMessage());
         }
-        // result not delivered: the id stays in "seen", the command is not repeated
-        log.warn("command result not delivered to the app");
     }
 
     Outcome run(Api.Command c) throws IOException {
-        String action = c.action() == null ? "" : c.action();
-        String target = c.target();
+        String kind = c.kind() == null ? "" : c.kind();
         JsonObject args = c.args() == null ? new JsonObject() : c.args();
-        return switch (action) {
-            case "wake" -> {
-                world(target);
-                runtime.start(target);
-                yield new Outcome(true, target + " started");
-            }
-            case "sleep" -> {
-                world(target);
-                server.getServer(target).ifPresent(this::sendToLobby);
-                runtime.stop(target);
-                yield new Outcome(true, target + " stopped");
+        return switch (kind) {
+            case "lobby" -> {
+                String name = player(str(args, "name"));
+                boolean moved = gate.promoteIfApproved(name);
+                yield new Outcome(true, moved ? "approved player handled" : "not online or not active");
             }
             case "kick" -> {
-                player(target);
-                boolean online = gate.kick(target, Messages.kicked(str(args, "reason")));
-                yield new Outcome(online, online ? "disconnected" : "not connected");
+                String name = player(str(args, "name"));
+                boolean online = gate.kick(name, Messages.kicked(str(args, "reason")));
+                yield new Outcome(true, online ? "disconnected" : "not online");
             }
-            case "ban" -> {
-                player(target);
-                cache.put(new Api.Player(target, Api.BANNED, null, null));
-                cache.saveIfDirty();
-                boolean online = gate.kick(target, Messages.banned());
-                yield new Outcome(true, online ? "banned and disconnected" : "banned");
+            case "wake" -> {
+                String w = world(str(args, "world"));
+                runtime.start(w);
+                yield new Outcome(true, w + " started");
             }
-            case "op" -> {
-                player(target);
-                JsonElement v = args.get("value");
-                if (v == null || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isBoolean()) {
-                    throw new IOException("args.value (true/false) missing");
-                }
-                yield op(target, v.getAsBoolean(), str(args, "world"));
+            case "sleep" -> {
+                String w = world(str(args, "world"));
+                server.getServer(w).ifPresent(this::sendToLobby);
+                runtime.stop(w);
+                yield new Outcome(true, w + " stopped");
             }
-            case "backup" -> backup(target);
-            default -> throw new IOException("unknown action");
+            case "backup" -> backup(world(str(args, "world")));
+            default -> throw new IOException("unknown command");
         };
     }
 
-    private void world(String w) throws IOException {
+    private String world(String w) throws IOException {
         if (w == null || !cfg.worlds().contains(w)) {
             throw new IOException("unknown world");
         }
+        return w;
     }
 
-    private static void player(String n) throws IOException {
+    private static String player(String n) throws IOException {
         if (n == null || !PLAYER.matcher(n).matches()) {
             throw new IOException("invalid name");
         }
+        return n;
     }
 
     private static String str(JsonObject o, String k) {
@@ -175,14 +172,13 @@ final class AdminCommands {
 
     private void sendToLobby(RegisteredServer rs) {
         Optional<RegisteredServer> lobby = server.getServer(cfg.lobbyServer());
-        List<java.util.concurrent.CompletableFuture<?>> moves = new ArrayList<>();
+        List<CompletableFuture<?>> moves = new ArrayList<>();
         for (Player p : rs.getPlayersConnected()) {
             p.sendMessage(Messages.worldStopping(p));
             lobby.ifPresent(l -> moves.add(p.createConnectionRequest(l).connect()));
         }
         try {
-            java.util.concurrent.CompletableFuture.allOf(moves.toArray(java.util.concurrent.CompletableFuture[]::new))
-                    .get(10, java.util.concurrent.TimeUnit.SECONDS);
+            CompletableFuture.allOf(moves.toArray(CompletableFuture[]::new)).get(10, TimeUnit.SECONDS);
         } catch (Exception e) {
             // whoever does not move is disconnected by the stop
         }
@@ -195,31 +191,31 @@ final class AdminCommands {
         return Rcon.command(cfg.containerPrefix() + world, cfg.rconPort(), cfg.rconPassword(), command);
     }
 
-    private Outcome op(String name, boolean value, String onlyWorld) throws IOException {
-        List<String> worlds = onlyWorld == null ? cfg.worlds() : List.of(onlyWorld);
-        if (onlyWorld != null) {
-            world(onlyWorld);
+    /** Operator flag of a name changed in the app: running worlds now, sleeping ones when they wake up. */
+    void setOperator(String name, boolean value) {
+        if (!PLAYER.matcher(name).matches()) {
+            return;
         }
-        List<String> now = new ArrayList<>();
-        List<String> later = new ArrayList<>();
-        for (String w : worlds) {
-            if (runtime.state(w) == ContainerRuntime.State.RUNNING) {
+        worker.submit(() -> {
+            List<String> now = new ArrayList<>();
+            for (String w : cfg.worlds()) {
                 try {
-                    rcon(w, (value ? "op " : "deop ") + name);
-                    now.add(w);
-                    continue;
+                    if (runtime.state(w) == ContainerRuntime.State.RUNNING) {
+                        rcon(w, (value ? "op " : "deop ") + name);
+                        now.add(w);
+                        continue;
+                    }
                 } catch (IOException e) {
-                    // running but not ready yet: on the next "online"
+                    // not reachable now: on the next "online"
+                }
+                synchronized (pendingOps) {
+                    pendingOps.computeIfAbsent(w, k -> new LinkedHashMap<>()).put(name, value);
                 }
             }
-            synchronized (pendingOps) {
-                pendingOps.computeIfAbsent(w, k -> new LinkedHashMap<>()).put(name, value);
-            }
-            later.add(w);
-        }
-        saveOps();
-        return new Outcome(true, (value ? "operator" : "not operator") + "; now: " + String.join(", ", now)
-                + (later.isEmpty() ? "" : "; on wake-up: " + String.join(", ", later)));
+            saveOps();
+            log.info("operator {}: applied on {} running worlds, the others when they wake up", value ? "on" : "off",
+                    now.size());
+        });
     }
 
     /** Called when a world answers the ping: applies the pending operator changes. */
@@ -255,35 +251,26 @@ final class AdminCommands {
         });
     }
 
-    private Outcome backup(String target) throws IOException {
-        if (target != null && !target.equals("*")) {
-            world(target);
-        }
-        List<String> flushed = new ArrayList<>();
-        if (cfg.rconPassword() != null) {
-            for (String w : cfg.worlds()) {
-                if ((target == null || target.equals("*") || target.equals(w))
-                        && runtime.state(w) == ContainerRuntime.State.RUNNING) {
-                    try {
-                        rcon(w, "save-off");
-                        rcon(w, "save-all flush");
-                        flushed.add(w);
-                    } catch (IOException e) {
-                        log.warn("save before backup failed on {}", w);
-                    }
-                }
+    private Outcome backup(String world) throws IOException {
+        boolean flushed = false;
+        if (cfg.rconPassword() != null && runtime.state(world) == ContainerRuntime.State.RUNNING) {
+            try {
+                rcon(world, "save-off");
+                rcon(world, "save-all flush");
+                flushed = true;
+            } catch (IOException e) {
+                log.warn("save before backup failed on {}", world);
             }
         }
         try {
             int code = runtime.runJob(cfg.backupContainer(), cfg.backupTimeout());
-            return new Outcome(code == 0, "backup finished, exit code " + code
-                    + (flushed.isEmpty() ? "" : "; running worlds saved first: " + String.join(", ", flushed)));
+            return new Outcome(code == 0, "backup finished, exit code " + code + (flushed ? "; world saved first" : ""));
         } finally {
-            for (String w : flushed) {
+            if (flushed) {
                 try {
-                    rcon(w, "save-on");
+                    rcon(world, "save-on");
                 } catch (IOException e) {
-                    log.warn("save-on failed on {}: run it by hand", w);
+                    log.warn("save-on failed on {}: run it by hand", world);
                 }
             }
         }

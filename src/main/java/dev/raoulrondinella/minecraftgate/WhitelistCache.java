@@ -11,28 +11,30 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Local copy of the minecraft-access list, saved to a file: when the app is down active players still get in, banned
- * and reserved names stay out. It keeps only name, state, kind and the password version already written to
- * LibreLogin: never the hashes.
+ * Local copy of the minecraft-access names, saved to a file: when the app is down active players still get in,
+ * suspended and reserved names stay out. It keeps name, status, premium, the app version of the name, the version
+ * whose password was written to LibreLogin and the operator flag already applied: never the hashes.
  */
 public final class WhitelistCache {
-    public record Entry(String name, String state, String kind, long passwordVersion) {}
+    public record Entry(String name, String status, boolean premium, long version, long passwordVersion,
+                        boolean operator, Boolean operatorApplied) {
+        public boolean active() {
+            return Api.ACTIVE.equals(status);
+        }
+    }
 
-    private record Snapshot(String cursor, List<Entry> players, List<String> reserved) {}
+    private record Snapshot(long cursor, List<Entry> names) {}
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private final Path file;
-    private final Map<String, Entry> players = new HashMap<>();
-    private final Set<String> reserved = new HashSet<>();
-    private String cursor;
+    private final Map<String, Entry> names = new HashMap<>();
+    private long cursor;
     private boolean dirty;
 
     public WhitelistCache(Path file) {
@@ -44,90 +46,92 @@ public final class WhitelistCache {
     }
 
     public synchronized Entry get(String name) {
-        return players.get(key(name));
+        return names.get(key(name));
     }
 
     public synchronized boolean active(String name) {
-        Entry e = players.get(key(name));
-        return e != null && Api.ACTIVE.equals(e.state());
+        Entry e = names.get(key(name));
+        return e != null && e.active();
     }
 
-    public synchronized boolean reserved(String name) {
-        return reserved.contains(key(name));
+    /** Status according to the local copy, null for a name never seen. */
+    public synchronized String status(String name) {
+        Entry e = names.get(key(name));
+        return e == null ? null : e.status();
     }
 
-    /** State according to the local copy: active, banned, reserved or unknown. */
-    public synchronized String state(String name) {
-        Entry e = players.get(key(name));
-        if (e != null) {
-            return e.state();
-        }
-        return reserved.contains(key(name)) ? Api.RESERVED : Api.UNKNOWN;
-    }
-
-    public synchronized String cursor() {
+    /** The last app version seen: the next GET /names asks for what changed after it. */
+    public synchronized long cursor() {
         return cursor;
     }
 
-    /** Updates a name from an app answer (join or sync). Keeps only active and banned. */
-    public synchronized void put(Api.Player p) {
-        String k = key(p.name());
-        Entry old = players.get(k);
-        if (Api.ACTIVE.equals(p.state()) || Api.BANNED.equals(p.state())) {
-            long applied = old != null && p.kind() != null && p.kind().equals(old.kind()) ? old.passwordVersion() : 0;
-            Entry e = new Entry(p.name(), p.state(), p.kind(), applied);
-            if (!e.equals(old)) {
-                players.put(k, e);
-                dirty = true;
-            }
-        } else if (old != null) {
-            players.remove(k);
-            dirty = true;
+    /** One page of GET /names. Returns the entries before the change (null for new names), in the same order. */
+    public synchronized List<Entry> apply(Api.Names page) {
+        List<Entry> before = new ArrayList<>();
+        for (Api.Name n : page.names()) {
+            Entry old = names.get(key(n.name()));
+            before.add(old);
+            long pw = old != null && old.premium() == n.premium() ? old.passwordVersion() : 0;
+            Boolean op = old == null ? null : old.operatorApplied();
+            names.put(key(n.name()), new Entry(n.name(), n.status(), n.premium(), n.version(), pw, n.operator(), op));
         }
-        if (Api.RESERVED.equals(p.state())) {
-            dirty |= reserved.add(k);
-        } else if (Api.ACTIVE.equals(p.state())) {
-            dirty |= reserved.remove(k);
-        }
-    }
-
-    public synchronized void apply(Api.Sync sync) {
-        if (sync.full()) {
-            Map<String, Entry> before = new HashMap<>(players);
-            players.clear();
-            for (Api.Player p : nn(sync.players())) {
-                Entry old = before.get(key(p.name()));
-                if (old != null) {
-                    players.put(key(p.name()), old);
-                }
-                put(p);
-            }
-        } else {
-            nn(sync.players()).forEach(this::put);
-        }
-        if (sync.reserved() != null) {
-            reserved.clear();
-            sync.reserved().forEach(n -> reserved.add(key(n)));
-        }
-        cursor = sync.cursor();
+        cursor = Math.max(cursor, page.version());
         dirty = true;
+        return before;
     }
 
     public synchronized long appliedPasswordVersion(String name) {
-        Entry e = players.get(key(name));
+        Entry e = names.get(key(name));
         return e == null ? 0 : e.passwordVersion();
     }
 
     public synchronized void markPasswordApplied(String name, long version) {
-        Entry e = players.get(key(name));
+        Entry e = names.get(key(name));
         if (e != null && e.passwordVersion() != version) {
-            players.put(key(name), new Entry(e.name(), e.state(), e.kind(), version));
+            names.put(key(name), new Entry(e.name(), e.status(), e.premium(), e.version(), version, e.operator(),
+                    e.operatorApplied()));
             dirty = true;
         }
     }
 
+    public synchronized void markOperatorApplied(String name, boolean value) {
+        Entry e = names.get(key(name));
+        if (e != null && !Boolean.valueOf(value).equals(e.operatorApplied())) {
+            names.put(key(name), new Entry(e.name(), e.status(), e.premium(), e.version(), e.passwordVersion(),
+                    e.operator(), value));
+            dirty = true;
+        }
+    }
+
+    /** Names whose operator flag differs from the one already applied (never applied counts as "not operator"). */
+    public synchronized List<Entry> operatorChanges() {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : names.values()) {
+            boolean want = e.operator() && e.active();
+            boolean have = Boolean.TRUE.equals(e.operatorApplied());
+            if (want != have) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Bans issued from the panel before the app's next answer. */
+    public synchronized void suspend(String name) {
+        Entry e = names.get(key(name));
+        names.put(key(name), e == null
+                ? new Entry(name, Api.SUSPENDED, false, 0, 0, false, null)
+                : new Entry(e.name(), Api.SUSPENDED, e.premium(), e.version(), e.passwordVersion(), e.operator(),
+                        e.operatorApplied()));
+        dirty = true;
+    }
+
     public synchronized int size() {
-        return players.size();
+        return names.size();
+    }
+
+    public synchronized int activeCount() {
+        return (int) names.values().stream().filter(Entry::active).count();
     }
 
     public synchronized void load() throws IOException {
@@ -136,11 +140,9 @@ public final class WhitelistCache {
         }
         try {
             Snapshot s = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Snapshot.class);
-            players.clear();
-            reserved.clear();
-            if (s != null) {
-                nn(s.players()).forEach(e -> players.put(key(e.name()), e));
-                nn(s.reserved()).forEach(reserved::add);
+            names.clear();
+            if (s != null && s.names() != null) {
+                s.names().forEach(e -> names.put(key(e.name()), e));
                 cursor = s.cursor();
             }
         } catch (JsonParseException e) {
@@ -154,15 +156,11 @@ public final class WhitelistCache {
         if (!dirty) {
             return;
         }
-        Snapshot s = new Snapshot(cursor, new ArrayList<>(players.values()), new ArrayList<>(reserved));
+        Snapshot s = new Snapshot(cursor, new ArrayList<>(names.values()));
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.createDirectories(file.getParent());
         Files.writeString(tmp, GSON.toJson(s), StandardCharsets.UTF_8);
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         dirty = false;
-    }
-
-    private static <T> List<T> nn(List<T> l) {
-        return l == null ? List.of() : l;
     }
 }

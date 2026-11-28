@@ -1,57 +1,97 @@
-"""Fake minecraft-access app for testing the plugin (standard library only, plus bcrypt if available).
+"""Fake minecraft-access app for testing the plugin (standard library, plus bcrypt).
 
-Implements the README contract (base /api/gate/v1, Bearer token) with in-memory state, plus a few /test/...
-endpoints to drive the tests (approve, ban, reserve, queue commands, simulate the app being down).
-It is also an executable reference of the contract for whoever writes the real app.
+Implements the plugin API published by minecraft-access (its README, "Plugin API": base /api/plugin, Bearer token,
+port 8081) with in-memory state, plus a few /test/... endpoints to drive the tests (approve, suspend, reserve, queue
+commands, simulate the app being down, check a game link).
 
-    MC_PLUGIN_TOKEN=... python3 -I fake_access.py [port]
+If the app's own minecraft_access/game.py sits next to this file, it is used for the password hashes, the
+LibreLogin split and the link check, so the bench tests the plugin against the app's real code.
+
+    MC_PLUGIN_TOKEN=... MC_LINK_KEY=... python3 -I fake_access.py [port]
 """
+import base64
+import hashlib
+import hmac
 import json
 import os
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, urlparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
-    import bcrypt
-except ImportError:  # without bcrypt only ready-made hashes can be used
-    bcrypt = None
+    import game                     # minecraft_access/game.py from the app repository
+except ImportError:
+    game = None
+import bcrypt
 
 TOKEN = os.environ["MC_PLUGIN_TOKEN"]
+LINK_KEY = os.environ.get("MC_LINK_KEY", "")
 LOCK = threading.Lock()
-players = {}       # lowercase name -> {name, state, kind, password: {hash, version} | None, rev}
-reserved = set()   # lowercase names
-commands = []      # {id, action, target, args}
-results = {}       # id -> {ok, message}
-events = []
-worlds = {}
-rev = 0
+names = {}         # lowercase name -> dict as in GET /names
+version = 0
+commands = []      # {id, kind, args, created_at}
+taken = {}         # id -> time handed out
+results = {}       # id -> {result, message}
+refused = []
+status = {}
 down_until = 0.0
 
 
-def bump(name, **fields):
-    global rev
-    rev += 1
-    p = players.setdefault(name.lower(), {"name": name, "state": "unknown", "kind": None, "password": None})
-    p.update(fields)
-    p["name"] = name
-    p["rev"] = rev
+def crack(name):
+    b = bytearray(hashlib.md5(("OfflinePlayer:" + name).encode()).digest())
+    b[6] = (b[6] & 0x0F) | 0x30
+    b[8] = (b[8] & 0x3F) | 0x80
+    h = b.hex()
+    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
 
 
-def view(p):
-    out = {"name": p["name"], "state": p["state"]}
-    if p["state"] == "active":
-        out["kind"] = p["kind"]
-        if p["kind"] == "offline" and p["password"]:
-            out["password"] = p["password"]
-    return out
+def hash_pw(pw):
+    if game:
+        return game.hash_password(pw)
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt(rounds=10, prefix=b"2a")).decode()
+
+
+def split(h):
+    if game:
+        return game.librelogin_fields(h)
+    _, v, cost, rest = h.split("$")
+    return {"algo": "BCrypt-" + v.upper(), "salt": rest[:22], "hash": f"{cost}${rest[22:]}"}
+
+
+def touch(name, **fields):
+    global version
+    version += 1
+    n = names.setdefault(name.lower(), {"name": name, "premium": False, "uuid": crack(name), "status": "reserved",
+                                        "operator": False, "password": None})
+    n.update(fields)
+    n["active"] = n["status"] == "active"
+    n["version"] = version
+
+
+def view(n):
+    hashed = n["password"] if n["active"] and not n["premium"] else None
+    return {"name": n["name"], "premium": n["premium"], "uuid": n["uuid"], "status": n["status"],
+            "active": n["active"], "operator": n["operator"] and n["active"], "password": hashed,
+            "librelogin": split(hashed) if hashed else None, "version": n["version"]}
+
+
+def read_link(token):
+    if game:
+        claims, err = game.read_link_token(LINK_KEY, token)
+        return {"ok": claims is not None, "error": err, "name": claims and claims["name"],
+                "premium": claims and claims["premium"], "checked_by": "minecraft_access/game.py"}
+    parts = token.split(".")
+    want = base64.urlsafe_b64encode(hmac.new(LINK_KEY.encode(), (parts[0] + "." + parts[1]).encode(),
+                                             hashlib.sha256).digest()).rstrip(b"=").decode()
+    return {"ok": hmac.compare_digest(want, parts[2]), "checked_by": "fake"}
 
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        sys.stderr.write("%s %s\n" % (self.command, urlparse(self.path).path.split("/players/")[0]))
+        sys.stderr.write("%s %s\n" % (self.command, urlparse(self.path).path))
 
     def reply(self, code, body=None):
         data = b"" if body is None else json.dumps(body).encode()
@@ -67,10 +107,10 @@ class H(BaseHTTPRequestHandler):
 
     def auth(self):
         if self.headers.get("Authorization") != "Bearer " + TOKEN:
-            self.reply(401, {"error": "token"})
+            self.reply(404, {"error": 404})
             return False
         if time.time() < down_until and not urlparse(self.path).path.startswith("/test/"):
-            self.reply(503, {"error": "down"})
+            self.reply(503, {"error": 503})
             return False
         return True
 
@@ -79,25 +119,25 @@ class H(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         with LOCK:
-            if u.path.startswith("/api/gate/v1/players/"):
-                name = unquote(u.path.rsplit("/", 1)[1])
-                p = players.get(name.lower())
-                if p and p["state"] != "unknown":
-                    return self.reply(200, view(p))
-                state = "reserved" if name.lower() in reserved else "unknown"
-                return self.reply(200, {"name": name, "state": state})
-            if u.path == "/api/gate/v1/sync":
-                since = parse_qs(u.query).get("since", [None])[0]
-                full = since is None or not since.isdigit() or int(since) > rev
-                s = 0 if full else int(since)
-                ps = [view(p) for p in players.values() if p["rev"] > s and (not full or p["state"] in ("active", "banned"))]
-                return self.reply(200, {"cursor": str(rev), "full": full, "players": ps,
-                                        "reserved": sorted(reserved - {k for k, p in players.items() if p["state"] == "active"})})
-            if u.path == "/api/gate/v1/commands":
-                return self.reply(200, {"commands": [c for c in commands if c["id"] not in results]})
+            if u.path == "/api/plugin/names":
+                after = int(parse_qs(u.query).get("after", ["0"])[0])
+                rows = sorted((n for n in names.values() if n["version"] > after), key=lambda n: n["version"])[:1000]
+                top = rows[-1]["version"] if rows else after
+                return self.reply(200, {"version": top, "more": len(rows) == 1000, "names": [view(n) for n in rows]})
+            if u.path == "/api/plugin/commands":
+                now = time.time()
+                out = []
+                for c in commands:
+                    if c["id"] in results:
+                        continue
+                    if c["id"] in taken and now - taken[c["id"]] < 120:
+                        continue
+                    taken[c["id"]] = now
+                    out.append(c)
+                return self.reply(200, {"commands": out[:50]})
             if u.path == "/test/dump":
-                return self.reply(200, {"events": events, "worlds": worlds, "results": results, "rev": rev})
-        self.reply(404, {"error": "?"})
+                return self.reply(200, {"refused": refused, "status": status, "results": results, "version": version})
+        self.reply(404, {"error": 404})
 
     def do_POST(self):
         global down_until
@@ -106,39 +146,44 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         b = self.body()
         with LOCK:
-            if u.path.startswith("/api/gate/v1/commands/"):
-                results[unquote(u.path.rsplit("/", 1)[1])] = b
-                return self.reply(204)
-            if u.path == "/api/gate/v1/worlds":
-                worlds.clear()
-                worlds.update(b)
-                return self.reply(204)
-            if u.path == "/api/gate/v1/events":
-                events.extend(b.get("events", []))
-                return self.reply(204)
-            if u.path == "/test/approve":   # {name, kind, password?} plain password: the app hashes it
-                pw = None
-                if b.get("password"):
-                    old = players.get(b["name"].lower(), {}).get("password") or {"version": 0}
-                    h = bcrypt.hashpw(b["password"].encode(), bcrypt.gensalt(10)).decode()
-                    pw = {"hash": h, "version": old["version"] + 1}
-                bump(b["name"], state="active", kind=b["kind"], password=pw)
-                return self.reply(200, {"rev": rev})
-            if u.path == "/test/state":     # {name, state}
-                bump(b["name"], state=b["state"])
-                return self.reply(200, {"rev": rev})
-            if u.path == "/test/reserve":   # {name}
-                reserved.add(b["name"].lower())
-                return self.reply(200, {"rev": rev})
-            if u.path == "/test/command":   # {id, action, target, args}
-                commands.append(b)
-                return self.reply(200, {})
+            if u.path.startswith("/api/plugin/commands/"):
+                cid = int(u.path.rsplit("/", 1)[1])
+                if b.get("result") not in ("done", "failed") or cid not in taken:
+                    return self.reply(400 if cid in taken else 404, {"error": 400})
+                results[cid] = b
+                return self.reply(200, {"ok": True})
+            if u.path == "/api/plugin/status":
+                status.clear()
+                status.update(b)
+                return self.reply(200, {"ok": True})
+            if u.path == "/api/plugin/refused":
+                refused.extend(b.get("attempts", []))
+                return self.reply(200, {"ok": True, "saved": len(b.get("attempts", []))})
+            if u.path == "/test/approve":   # {name, premium, password?} plain password: the app hashes it
+                pw = hash_pw(b["password"]) if b.get("password") else names.get(b["name"].lower(), {}).get("password")
+                touch(b["name"], status="active", premium=bool(b.get("premium")), password=pw)
+                if b.get("lobby", True):
+                    commands.append({"id": len(commands) + 1, "kind": "lobby", "args": {"name": b["name"]},
+                                     "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())})
+                return self.reply(200, {"version": version})
+            if u.path == "/test/state":     # {name, status, operator?}
+                fields = {"status": b["status"]}
+                if "operator" in b:
+                    fields["operator"] = b["operator"]
+                touch(b["name"], **fields)
+                return self.reply(200, {"version": version})
+            if u.path == "/test/command":   # {kind, args}
+                commands.append({"id": len(commands) + 1, "kind": b["kind"], "args": b.get("args", {}),
+                                 "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())})
+                return self.reply(200, {"id": len(commands)})
+            if u.path == "/test/link":      # {token}
+                return self.reply(200, read_link(b["token"]))
             if u.path == "/test/down":      # {seconds}
                 down_until = time.time() + float(b.get("seconds", 30))
                 return self.reply(200, {})
-        self.reply(404, {"error": "?"})
+        self.reply(404, {"error": 404})
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8081
     ThreadingHTTPServer(("0.0.0.0", port), H).serve_forever()

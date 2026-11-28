@@ -13,68 +13,82 @@ class WhitelistCacheTest {
     @TempDir
     Path dir;
 
-    static Api.Player active(String n, String kind, String hash, long v) {
-        return new Api.Player(n, Api.ACTIVE, kind, hash == null ? null : new Api.Password(hash, v));
+    static Api.Name name(String n, String status, boolean premium, String hash, boolean op, long v) {
+        return new Api.Name(n, premium, LinkTokens.crackedUuid(n).toString(), status, Api.ACTIVE.equals(status), op,
+                hash, null, v);
     }
 
     @Test
-    void fullAndDeltaSync() {
+    void pagesAndStatuses() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
-        c.apply(new Api.Sync("10", true, List.of(active("Steve", "premium", null, 0), active("Pippo", "offline", "h", 1)),
-                List.of("DottTuono", "Rugger")));
+        List<WhitelistCache.Entry> before = c.apply(new Api.Names(12, false, List.of(
+                name("Steve", Api.ACTIVE, true, null, false, 10),
+                name("Pippo", Api.ACTIVE, false, "h", false, 11),
+                name("DottTuono", Api.RESERVED, false, null, false, 12))));
+        assertEquals(3, before.size());
+        assertNull(before.get(0), "new names: no previous entry");
         assertTrue(c.active("steve"), "case-insensitive");
-        assertTrue(c.active("Pippo"));
-        assertEquals(Api.RESERVED, c.state("dotttuono"));
-        assertEquals(Api.UNKNOWN, c.state("Stranger"));
-        assertEquals("10", c.cursor());
+        assertEquals(Api.RESERVED, c.status("dotttuono"));
+        assertNull(c.status("Stranger"));
+        assertEquals(12, c.cursor());
+        assertEquals(2, c.activeCount());
 
-        c.markPasswordApplied("Pippo", 1);
-        c.apply(new Api.Sync("11", false, List.of(new Api.Player("Steve", Api.BANNED, null, null),
-                active("DottTuono", "offline", null, 0)), List.of("Rugger")));
-        assertEquals(Api.BANNED, c.state("Steve"));
+        c.markPasswordApplied("Pippo", 11);
+        before = c.apply(new Api.Names(14, false, List.of(name("Steve", Api.SUSPENDED, true, null, false, 13),
+                name("DottTuono", Api.ACTIVE, false, null, false, 14))));
+        assertTrue(before.get(0).active());
+        assertEquals(Api.SUSPENDED, c.status("Steve"));
         assertFalse(c.active("Steve"));
         assertTrue(c.active("DottTuono"));
-        assertFalse(c.reserved("DottTuono"));
-        assertEquals(1, c.appliedPasswordVersion("Pippo"), "the applied version survives deltas");
-
-        c.apply(new Api.Sync("12", false, List.of(new Api.Player("Pippo", Api.UNKNOWN, null, null)), null));
-        assertEquals(Api.UNKNOWN, c.state("Pippo"));
-        assertTrue(c.reserved("Rugger"), "reserved null = unchanged");
+        assertEquals(11, c.appliedPasswordVersion("Pippo"), "the applied version survives other changes");
+        assertEquals(14, c.cursor());
     }
 
     @Test
-    void fullKeepsAppliedVersionsAndDropsMissing() {
+    void operatorChanges() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
-        c.apply(new Api.Sync("1", true, List.of(active("Pippo", "offline", "h", 3), active("Steve", "premium", null, 0)), List.of()));
-        c.markPasswordApplied("Pippo", 3);
-        c.apply(new Api.Sync("2", true, List.of(active("Pippo", "offline", "h", 3)), List.of()));
-        assertEquals(3, c.appliedPasswordVersion("Pippo"));
-        assertFalse(c.active("Steve"));
+        c.apply(new Api.Names(2, false, List.of(name("Raoul", Api.ACTIVE, true, null, true, 1),
+                name("Pippo", Api.ACTIVE, false, null, false, 2))));
+        List<WhitelistCache.Entry> ch = c.operatorChanges();
+        assertEquals(1, ch.size(), "only the operator is new; a never applied 'no' is not a change");
+        assertEquals("Raoul", ch.get(0).name());
+        c.markOperatorApplied("Raoul", true);
+        assertTrue(c.operatorChanges().isEmpty());
+        c.apply(new Api.Names(3, false, List.of(name("Raoul", Api.SUSPENDED, true, null, true, 3))));
+        assertEquals("Raoul", c.operatorChanges().get(0).name(), "a suspended name loses operator");
     }
 
     @Test
     void saveAndReload() throws Exception {
         Path f = dir.resolve("sub/w.json");
         WhitelistCache c = new WhitelistCache(f);
-        c.apply(new Api.Sync("7", true, List.of(active("Pippo", "offline", "$2b$10$secret", 2)), List.of("Rugger")));
-        c.markPasswordApplied("Pippo", 2);
+        c.apply(new Api.Names(7, false, List.of(name("Pippo", Api.ACTIVE, false, "$2a$10$secret", false, 7),
+                name("Rugger", Api.RESERVED, false, null, false, 5))));
+        c.markPasswordApplied("Pippo", 7);
         c.saveIfDirty();
         String json = Files.readString(f);
         assertFalse(json.contains("secret"), "never hashes in the file");
         WhitelistCache d = new WhitelistCache(f);
         d.load();
         assertTrue(d.active("pippo"));
-        assertEquals(2, d.appliedPasswordVersion("Pippo"));
-        assertTrue(d.reserved("rugger"));
-        assertEquals("7", d.cursor());
+        assertEquals(7, d.appliedPasswordVersion("Pippo"));
+        assertEquals(Api.RESERVED, d.status("rugger"));
+        assertEquals(7, d.cursor());
     }
 
     @Test
     void kindChangeResetsPassword() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
-        c.put(active("Pippo", "offline", "h", 4));
+        c.apply(new Api.Names(4, false, List.of(name("Pippo", Api.ACTIVE, false, "h", false, 4))));
         c.markPasswordApplied("Pippo", 4);
-        c.put(active("Pippo", "premium", null, 0));
+        c.apply(new Api.Names(5, false, List.of(name("Pippo", Api.ACTIVE, true, null, false, 5))));
         assertEquals(0, c.appliedPasswordVersion("Pippo"));
+    }
+
+    @Test
+    void panelBanBeforeTheApp() {
+        WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
+        c.suspend("Nobody");
+        assertEquals(Api.SUSPENDED, c.status("nobody"));
     }
 }

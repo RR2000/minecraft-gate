@@ -4,33 +4,33 @@ import com.google.gson.JsonObject;
 
 import java.util.List;
 
-/** The contract with minecraft-access (README, "API contract"). Field names = JSON keys. */
+/**
+ * The contract published by minecraft-access (its README, "Plugin API"; summary in our README). Field names = JSON keys.
+ */
 public final class Api {
     private Api() {}
 
-    public static final String ACTIVE = "active";
-    public static final String PENDING = "pending";
     public static final String RESERVED = "reserved";
-    public static final String BANNED = "banned";
-    public static final String UNKNOWN = "unknown";
-    public static final String PREMIUM = "premium";
-    public static final String OFFLINE = "offline";
+    public static final String REQUESTED = "requested";
+    public static final String ACTIVE = "active";
+    public static final String REJECTED = "rejected";
+    public static final String SUSPENDED = "suspended";
 
-    /** BCrypt hash of the password chosen on the site (active offline players only); version grows on every change. */
-    public record Password(String hash, long version) {}
+    /** LibreLogin's split of the BCrypt hash (CryptoUtil.convertFromBCryptRaw). */
+    public record LibreLogin(String algo, String salt, String hash) {}
 
-    /** State of a name. kind and password only when active. */
-    public record Player(String name, String state, String kind, Password password) {
-        public boolean active() {
-            return ACTIVE.equals(state);
-        }
-    }
+    /**
+     * A name. version grows with every change of the name. password: raw BCrypt ($2a$10$...) for active offline
+     * names, null otherwise.
+     */
+    public record Name(String name, boolean premium, String uuid, String status, boolean active, boolean operator,
+                       String password, LibreLogin librelogin, long version) {}
 
-    /** GET /sync: players changed after cursor (all of them when full), reserved names (always the whole list). */
-    public record Sync(String cursor, boolean full, List<Player> players, List<String> reserved) {}
+    /** GET /names?after=v: names changed after v; more = ask again at once. */
+    public record Names(long version, boolean more, List<Name> names) {}
 
-    /** A panel command: wake, sleep, kick, ban, backup, op. */
-    public record Command(String id, String action, String target, JsonObject args) {}
+    /** A panel command: lobby, kick, wake, sleep, backup. */
+    public record Command(long id, String kind, JsonObject args, String created_at) {}
 
     public record Commands(List<Command> commands) {}
 }
