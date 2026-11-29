@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+Clearer waiting room once the request is sent:
+- When the name becomes `requested` (the player confirmed on the site), the chat says at once "Request sent, waiting
+  for approval: stay here, you are moved in automatically" and the reminder every minute says the same, instead of
+  the link.
+- The disconnect at the end of the 5 minutes says what to do: with a request, "waiting for approval, come back once
+  it is approved"; without, "no request came from the link, join again for a new one".
+
 ## 1.1.0
 
 Aligned to the plugin API published by minecraft-access (base /api/plugin on port 8081):

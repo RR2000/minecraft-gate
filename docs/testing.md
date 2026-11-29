@@ -29,10 +29,16 @@ launcher). For each test: what to do, what must happen. With the game in Italian
 1. **Offline stranger.** Join with a name never seen before.
    Expect: a limbo with the "Waiting for approval" boss bar, a yellow message in chat with the link
    "Click here to request access", repeated every minute with the minutes left. `/server` and any other command:
-   "You are waiting for approval". The command tab list is empty. After 5 minutes: out with "Waiting time is over".
+   "You are waiting for approval". The command tab list is empty. After 5 minutes without opening the link: out
+   with "Waiting time is over and no request came from the link". After confirming on the site and still not
+   approved: out with "Your request is waiting for approval. Come back once it is approved".
    Meanwhile no world wakes up (panel, or `docker ps`).
-2. **The link.** Click it: the browser opens `minecraft.raoulrondinella.dev/c/...`, asks you to log in and for the
-   password to use in game. The link expires after 15 minutes.
+2. **The link.** Click it: the browser opens `minecraft.raoulrondinella.dev/c/...` (develop:
+   `minecraft-dev.raoulrondinella.dev`). Sign in (either button, the one in the header too: you come back to the
+   link), offline: choose the game password, then press "Link <name>". Expect: the page "Request sent" that tells
+   you to go back to Minecraft and wait. Within ~10 seconds the chat changes from the link to "Request sent, waiting
+   for approval". The link expires after 15 minutes. If you are an admin (`MC_ADMIN_EMAILS`), your own name is
+   approved at once: the page says "Done" and you go on as in 3 or 4.
 3. **Offline approval.** Stay in the waiting room and get approved from the panel.
    Expect: within ~5 seconds "Approved! Type /login <the password you chose>"; `/login <password>` takes you to the
    lobby. Wrong password: LibreLogin's error (and a `wrong_password` event in the panel).
