@@ -12,18 +12,26 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import java.util.Locale;
 
 /**
- * Texts shown to players. English is the base; Italian is the translation, picked from the client's locale in chat.
- * Disconnect screens before login is complete (the client has not sent its locale yet) show English and then the
- * Italian line.
+ * Texts shown to players. English is the base; Italian is the translation, picked from the client's locale. Screens
+ * shown before the client has sent its locale (a refused join) are in English only. The site in the texts is the host
+ * of MC_GATE_SITE_URL (minecraft.raoulrondinella.dev on prod, minecraft-dev. on develop).
  */
 final class Messages {
     private static final MiniMessage MM = MiniMessage.miniMessage();
-    static final String SITE = "minecraft.raoulrondinella.dev";
+    private final String site;
 
-    private Messages() {}
+    /** @param siteUrl the site, e.g. https://minecraft.raoulrondinella.dev: the texts show its host */
+    Messages(String siteUrl) {
+        this.site = java.net.URI.create(siteUrl).getHost();
+    }
 
+    String site() {
+        return site;
+    }
+
+    /** Italian only when the client said so; null player or no locale yet = English. */
     static boolean italian(Player p) {
-        Locale l = p.getEffectiveLocale();
+        Locale l = p == null ? null : p.getEffectiveLocale();
         return l != null && "it".equals(l.getLanguage());
     }
 
@@ -31,14 +39,13 @@ final class Messages {
         return MM.deserialize(s);
     }
 
-    /** English, then the Italian translation in gray (screens shown before the locale is known). */
-    private static Component both(String en, String it) {
-        return mm(en + "\n\n<gray>" + it + "</gray>");
+    private Component text(Player p, String en, String it) {
+        return MM.deserialize(italian(p) ? it : en, Placeholder.unparsed("site", site));
     }
 
     // ---- chat in the waiting room
 
-    static Component link(Player p, String url, long minutesLeft) {
+    Component link(Player p, String url, long minutesLeft) {
         String en = """
                 <yellow>Your name is not active on ferraglia yet.</yellow>
                 <link>
@@ -58,7 +65,7 @@ final class Messages {
     }
 
     /** The request was sent from the link: nothing more to click, wait here (or come back once approved). */
-    static Component requestSent(Player p, long minutesLeft) {
+    Component requestSent(Player p, long minutesLeft) {
         String en = "<green><b>Request sent, waiting for approval.</b></green>\n<gray>Stay here: as soon as it is "
                 + "approved you are moved in automatically (<white><min></white> more min). If you leave, come back once "
                 + "it is approved: <aqua><site></aqua> > My Minecraft accounts shows it.</gray>";
@@ -66,103 +73,106 @@ final class Messages {
                 + "approvata entri da solo (ancora <white><min></white> min). Se esci, rientra quando e' approvata: lo "
                 + "vedi su <aqua><site></aqua> > I miei account Minecraft.</gray>";
         return MM.deserialize(italian(p) ? it : en, Placeholder.unparsed("min", Long.toString(minutesLeft)),
-                Placeholder.unparsed("site", SITE));
+                Placeholder.unparsed("site", site));
     }
 
-    static Component waitingNoWorlds(Player p) {
+    Component waitingNoWorlds(Player p) {
         return mm(italian(p)
                 ? "<yellow>Sei in attesa di approvazione: i mondi si aprono quando la richiesta e' approvata.</yellow>"
                 : "<yellow>You are waiting for approval: the worlds open once your request is approved.</yellow>");
     }
 
-    static Component approvedPremium(Player p) {
+    Component approvedPremium(Player p) {
         return mm(italian(p) ? "<green><b>Approvato, benvenuto!</b></green>" : "<green><b>Approved, welcome!</b></green>");
     }
 
-    static Component approvedOffline(Player p) {
+    Component approvedOffline(Player p) {
         return mm(italian(p)
                 ? "<green><b>Approvato!</b></green> <yellow>Scrivi <aqua>/login <la password che hai scelto></aqua></yellow>"
                 : "<green><b>Approved!</b></green> <yellow>Type <aqua>/login <the password you chose></aqua></yellow>");
     }
 
-    static Component worldStopping(Player p) {
+    Component worldStopping(Player p) {
         return mm(italian(p) ? "<yellow>Il mondo va a dormire: ti riporto in lobby.</yellow>"
                 : "<yellow>This world is going to sleep: taking you back to the lobby.</yellow>");
     }
 
-    // ---- disconnect screens
+    // ---- disconnect screens (p == null: the join was refused before the client sent its locale, English)
 
     /** End of the waiting time, the request was sent from the link and waits for an approver. */
-    static Component waitTimeoutRequested() {
-        return both("<yellow>Your request is waiting for approval.</yellow>\nCome back once it is approved: you can "
-                        + "check it at <aqua>" + SITE + "</aqua> > My Minecraft accounts.",
-                "La tua richiesta aspetta l'approvazione. Rientra quando e' approvata: lo vedi sul sito, in "
-                        + "I miei account Minecraft.");
+    Component waitTimeoutRequested(Player p) {
+        return text(p, "<yellow>Your request is waiting for approval.</yellow>\nCome back once it is approved: you can "
+                        + "check it at <aqua><site></aqua> > My Minecraft accounts.",
+                "<yellow>La tua richiesta aspetta l'approvazione.</yellow>\nRientra quando e' approvata: lo vedi su "
+                        + "<aqua><site></aqua> > I miei account Minecraft.");
     }
 
     /** End of the waiting time, no request from the link. */
-    static Component waitTimeout() {
-        return both("<yellow>Waiting time is over (5 minutes) and no request came from the link.</yellow>\nJoin "
-                        + "again: a new link shows up in the chat. Click it, sign in and confirm.\n<aqua>" + SITE
-                        + "</aqua>",
-                "Tempo d'attesa finito e dal link non e' arrivata nessuna richiesta. Rientra: in chat arriva un link "
-                        + "nuovo. Cliccalo, entra con il tuo account e conferma.");
+    Component waitTimeout(Player p) {
+        return text(p, "<yellow>Waiting time is over (5 minutes) and no request came from the link.</yellow>\nJoin "
+                        + "again: a new link shows up in the chat. Click it, sign in and confirm.\n<aqua><site></aqua>",
+                "<yellow>Tempo d'attesa finito (5 minuti) e dal link non e' arrivata nessuna richiesta.</yellow>\n"
+                        + "Rientra: in chat arriva un link nuovo. Cliccalo, entra con il tuo account e conferma.\n"
+                        + "<aqua><site></aqua>");
     }
 
-    static Component reserved() {
-        return both("<yellow>This name is reserved for a ferraglia player.</yellow>\nIf it is yours, claim it at "
-                        + "<aqua>" + SITE + "</aqua>",
-                "Questo nome e' riservato a un giocatore di ferraglia: se e' il tuo, rivendicalo dal sito.");
+    Component reserved(Player p) {
+        return text(p, "<yellow>This name is reserved for a ferraglia player.</yellow>\nIf it is yours, claim it at "
+                        + "<aqua><site></aqua>",
+                "<yellow>Questo nome e' riservato a un giocatore di ferraglia.</yellow>\nSe e' il tuo, rivendicalo su "
+                        + "<aqua><site></aqua>");
     }
 
-    static Component banned() {
-        return both("<red>You cannot join ferraglia.</red>", "Non puoi entrare su ferraglia.");
+    Component banned(Player p) {
+        return text(p, "<red>You cannot join ferraglia.</red>", "<red>Non puoi entrare su ferraglia.</red>");
     }
 
-    static Component tooMany() {
-        return both("<yellow>Too many requests from your network.</yellow>\nTry again later.",
-                "Troppe richieste da questa rete: riprova piu' tardi.");
+    Component tooMany(Player p) {
+        return text(p, "<yellow>Too many requests from your network.</yellow>\nTry again later.",
+                "<yellow>Troppe richieste da questa rete.</yellow>\nRiprova piu' tardi.");
     }
 
-    static Component burst() {
-        return both("<yellow>Too many attempts.</yellow>\nTry again in a few minutes.",
-                "Troppi tentativi: riprova tra qualche minuto.");
+    Component burst() {
+        return mm("<yellow>Too many attempts.</yellow>\nTry again in a few minutes.");
     }
 
+    /** Joining closed by a configuration problem: no site to show (static, the configuration may be the problem). */
     static Component closed() {
-        return both("<yellow>Joining is under maintenance.</yellow>\nTry again later.",
-                "Ingresso in manutenzione: riprova piu' tardi.");
+        return mm("<yellow>Joining is under maintenance.</yellow>\nTry again later.");
     }
 
-    static Component needsPremium() {
-        return both("<yellow>This name is registered as an original (Mojang) account.</yellow>\nJoin with that account.",
-                "Questo nome e' registrato come account originale (Mojang): entra con l'account vero.");
+    Component needsPremium(Player p) {
+        return text(p, "<yellow>This name is registered as an original (Mojang) account.</yellow>\nJoin with that account.",
+                "<yellow>Questo nome e' registrato come account originale (Mojang).</yellow>\nEntra con quell'account.");
     }
 
-    static Component needsOffline() {
-        return both("<yellow>This name is registered as an offline account on ferraglia.</yellow>\nIf it is yours and "
-                        + "you now own the original account, write to us from <aqua>" + SITE + "</aqua>",
-                "Questo nome e' registrato come account offline su ferraglia: se e' tuo e ora hai l'account originale, "
-                        + "scrivilo dal sito.");
+    Component needsOffline(Player p) {
+        return text(p, "<yellow>This name is registered as an offline account on ferraglia.</yellow>\nIf it is yours and "
+                        + "you now own the original account, write to us from <aqua><site></aqua>",
+                "<yellow>Questo nome e' registrato come account offline su ferraglia.</yellow>\nSe e' tuo e ora hai "
+                        + "l'account originale, scrivici da <aqua><site></aqua>");
     }
 
-    static Component approvedOtherKind() {
-        return both("<yellow>Your request was approved, but for a different account type than the one you joined "
+    Component approvedOtherKind(Player p) {
+        return text(p, "<yellow>Your request was approved, but for a different account type than the one you joined "
                         + "with.</yellow>\nJoin again with the right account.",
-                "Richiesta approvata, ma per un tipo di account diverso: rientra con l'account giusto.");
+                "<yellow>Richiesta approvata, ma per un tipo di account diverso da quello con cui sei entrato."
+                        + "</yellow>\nRientra con l'account giusto.");
     }
 
-    static Component revoked() {
-        return both("<yellow>Your access to ferraglia has been suspended.</yellow>",
-                "Il tuo accesso a ferraglia e' stato sospeso.");
+    Component revoked(Player p) {
+        return text(p, "<yellow>Your access to ferraglia has been suspended.</yellow>",
+                "<yellow>Il tuo accesso a ferraglia e' stato sospeso.</yellow>");
     }
 
-    static Component kicked(String reason) {
+    Component kicked(Player p, String reason) {
         if (reason == null || reason.isBlank()) {
-            return both("<yellow>You were disconnected by an administrator.</yellow>",
-                    "Sei stato disconnesso da un amministratore.");
+            return text(p, "<yellow>You were disconnected by an administrator.</yellow>",
+                    "<yellow>Sei stato disconnesso da un amministratore.</yellow>");
         }
-        return MM.deserialize("<yellow>You were disconnected by an administrator:</yellow> <white><r></white>\n\n"
-                + "<gray>Sei stato disconnesso da un amministratore.</gray>", Placeholder.unparsed("r", reason));
+        return MM.deserialize(italian(p)
+                        ? "<yellow>Sei stato disconnesso da un amministratore:</yellow> <white><r></white>"
+                        : "<yellow>You were disconnected by an administrator:</yellow> <white><r></white>",
+                Placeholder.unparsed("r", reason));
     }
 }
