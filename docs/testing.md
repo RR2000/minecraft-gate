@@ -46,7 +46,11 @@ launcher). For each test: what to do, what must happen. With the game in Italian
    says "Original account verified"). On approval: "Approved, welcome!" and you are moved to the lobby by yourself.
 5. **Already active.** Leave and join again: offline goes to the login limbo (`/login`) and then the lobby; premium
    goes straight to the lobby. From the lobby `/server sbambapuncs` wakes the world as before (AutoStopper).
-6. **Reserved name.** Try a crew name that has not been claimed: out right away with "This name is reserved".
+6. **Reserved name.** Join with a crew name that has not been claimed (exact spelling): the waiting room, with
+   "This name is reserved for a ferraglia player: if it is yours, claim it with the link" and the link; no world.
+   Open the link and confirm: the request is a claim. Once approved you get in with the same UUID (inventory and
+   builds still there). The same name with other upper/lower case: out at once with "This name is reserved as
+   <exact spelling>".
 7. **Wrong account type.** An active premium name used by an offline client: Mojang is required, the client cannot
    join. An active offline name used by an original account with the same name: it only gets in with the password.
 8. **App down.** Stop the app (`minecraft_web`): active players still get in; a stranger goes to the waiting room with a

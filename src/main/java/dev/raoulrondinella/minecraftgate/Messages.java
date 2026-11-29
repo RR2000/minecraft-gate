@@ -45,14 +45,15 @@ final class Messages {
 
     // ---- chat in the waiting room
 
-    Component link(Player p, String url, long minutesLeft) {
+    /** @param reserved the name is reserved for a player of the old crew: the link claims it */
+    Component link(Player p, String url, long minutesLeft, boolean reserved) {
         String en = """
-                <yellow>Your name is not active on ferraglia yet.</yellow>
+                <first>
                 <link>
                 <gray>The link is valid for 15 minutes. You can wait here for <white><min></white> more min: if the request \
                 is approved I will move you. You can also leave and come back once approved.</gray>""";
         String it = """
-                <yellow>Il tuo nome non e' ancora attivo su ferraglia.</yellow>
+                <first>
                 <link>
                 <gray>Il link vale 15 minuti. Puoi restare qui ancora <white><min></white> min: se la richiesta viene \
                 approvata ti sposto io. Puoi anche uscire e rientrare dopo l'approvazione.</gray>""";
@@ -60,7 +61,12 @@ final class Messages {
                         NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
                 .clickEvent(ClickEvent.openUrl(url))
                 .hoverEvent(HoverEvent.showText(Component.text(url)));
-        return MM.deserialize(italian(p) ? it : en, Placeholder.component("link", link),
+        String first = italian(p)
+                ? reserved ? "<yellow>Questo nome e' riservato a un giocatore di ferraglia: se e' il tuo, rivendicalo dal link.</yellow>"
+                        : "<yellow>Il tuo nome non e' ancora attivo su ferraglia.</yellow>"
+                : reserved ? "<yellow>This name is reserved for a ferraglia player: if it is yours, claim it with the link.</yellow>"
+                        : "<yellow>Your name is not active on ferraglia yet.</yellow>";
+        return MM.deserialize(italian(p) ? it : en, Placeholder.parsed("first", first), Placeholder.component("link", link),
                 Placeholder.unparsed("min", Long.toString(minutesLeft)));
     }
 
@@ -116,11 +122,14 @@ final class Messages {
                         + "<aqua><site></aqua>");
     }
 
-    Component reserved(Player p) {
-        return text(p, "<yellow>This name is reserved for a ferraglia player.</yellow>\nIf it is yours, claim it at "
-                        + "<aqua><site></aqua>",
-                "<yellow>Questo nome e' riservato a un giocatore di ferraglia.</yellow>\nSe e' il tuo, rivendicalo su "
-                        + "<aqua><site></aqua>");
+    /** A reserved name typed with another case: only the exact spelling can claim it (same offline UUID). */
+    Component reservedSpelling(Player p, String exact) {
+        return MM.deserialize(italian(p)
+                        ? "<yellow>Questo nome e' riservato come <white><n></white>.</yellow>\nSe e' il tuo, entra con "
+                        + "esattamente <white><n></white> (maiuscole comprese) e rivendicalo dal link."
+                        : "<yellow>This name is reserved as <white><n></white>.</yellow>\nIf it is yours, join as exactly "
+                        + "<white><n></white> (same upper and lower case) and claim it with the link.",
+                Placeholder.unparsed("n", exact));
     }
 
     Component banned(Player p) {

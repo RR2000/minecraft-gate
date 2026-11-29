@@ -8,7 +8,7 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
 `/server`; Velocity has no forced hosts.
 
 - On every join it asks the **minecraft-access** app what changed and decides from its local copy of the names:
-  if the app is down, active players still get in; suspended and reserved names stay out.
+  if the app is down, active players still get in; suspended names stay out.
 - Anyone who is not active lands in the **`waiting`** room (PicoLimbo): no `/server`, no commands, no worlds, sent
   away after 5 minutes. In chat they get a signed, clickable link
   `https://minecraft.raoulrondinella.dev/c/<token>` (the site of `MC_GATE_SITE_URL`; on develop
@@ -24,8 +24,12 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
 - Offline passwords: the app sends the BCrypt hash of the password chosen on the site, the plugin writes it into
   LibreLogin through its API, inside the proxy. Never in clear text, never through rcon, never in the logs.
   `/register` stays disabled.
-- Reserved names of the old crew: nobody joins with them until they are active (premium names are protected by
-  Mojang anyway, through LibreLogin).
+- Reserved names of the old crew: whoever joins with one lands in the waiting room like a new player, and the link
+  is a **claim** ("This name is reserved for a ferraglia player: if it is yours, claim it with the link"). Nobody
+  reaches a world with it until an approver accepts the claim; then the player gets in with the same name and the
+  same offline (CRACKED) UUID, so inventory and builds are still there. Only the exact spelling of the reservation can
+  claim it (the offline UUID depends on upper and lower case): another spelling is refused at the door with the
+  right one.
 - Proxy, world and player status to the app every 30 seconds, without waking anything up.
 - Panel commands from the app's queue: lobby, kick, wake, sleep, backup now; operator on/off from the names.
 - Refused logins (denied joins, wrong passwords, bursts) go to the app for the panel. The logs carry no player names
@@ -41,7 +45,7 @@ host of `MC_GATE_SITE_URL`.
 client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
                         |  burst from the same address?                 -> out, "Too many attempts"
                         |  GET /names?after=<last version> (or the local copy)
-                        |  suspended / reserved                         -> out
+                        |  suspended, or reserved with another spelling -> out
                         |  active offline: LibreLogin account with the app's hash (before LibreLogin sees the name)
                       LibreLogin: premium -> Mojang; offline -> "login" limbo and /login
                       Login (minecraft-gate)
@@ -146,8 +150,8 @@ is authoritative. How the plugin uses it:
   until `more` is false. The plugin keeps the last `version`; names are never deleted.
   - `status`: `active` may play; `requested`, `rejected` and names never seen go to the waiting room with a new link
     (`requested`: the chat says "request sent, wait here" instead of the link, and so does the final disconnect);
-    `reserved` and `suspended` are refused at the door (reserved names of the old crew: nobody joins with them until
-    they are claimed; suspended: banned).
+    `reserved` (names of the old crew) goes to the waiting room too and its link is a claim, only with the exact
+    spelling of the name; `suspended` is refused at the door (banned).
   - `premium` must match the connection: an active premium name needs Mojang (LibreLogin), an active offline name
     must not come from an original account with the same name.
   - `password` (raw `$2a$10$...`, active offline names only) is written into LibreLogin with its API when the name's
@@ -164,7 +168,7 @@ is authoritative. How the plugin uses it:
   "players"}], "online": [{"name", "world"}]}`. World `status`: `online` (answers the ping), `starting` (container
   running, no answer yet), `asleep` (container stopped: never pinged), `off` (no container or no answer). `world` of
   a player is `null` outside the worlds (waiting room, login, lobby).
-- **`POST /refused`** on every round: `{"attempts": [{"name", "reason", "ip"}]}`, reasons `reserved`, `suspended`,
+- **`POST /refused`** on every round: `{"attempts": [{"name", "reason", "ip"}]}`, reasons `reserved_wrong_case`, `suspended`,
   `premium_name_offline`, `offline_name_premium`, `waiting_room_full`, `too_many_links`, `too_many_attempts`,
   `wrong_password`. The app turns the address into a keyed fingerprint at once and detects bursts itself; the plugin
   never logs it.

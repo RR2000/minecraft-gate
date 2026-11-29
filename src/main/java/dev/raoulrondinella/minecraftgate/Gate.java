@@ -134,17 +134,17 @@ final class Gate {
         }
         return EventTask.async(() -> {
             boolean fresh = syncNow();
-            String status = cache.status(name);
-            if (Api.SUSPENDED.equals(status)) {
+            Admission a = admission(cache.get(name), name, false);
+            if (a == Admission.SUSPENDED) {
                 events.add("suspended", name, ip);
                 log.info("join denied from {}: suspended", net);
                 e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.banned(null)));
                 return;
             }
-            if (Api.RESERVED.equals(status)) {
-                events.add("reserved", name, ip);
-                log.info("join denied from {}: reserved name", net);
-                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.reserved(null)));
+            if (a == Admission.WRONG_CASE) {
+                events.add("reserved_wrong_case", name, ip);
+                log.info("join denied from {}: reserved name with another spelling", net);
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.reservedSpelling(null, cache.get(name).name())));
                 return;
             }
             // an active offline name already has its LibreLogin account with the password (written by the sync,
@@ -170,20 +170,26 @@ final class Gate {
         String net = Net.reduced(addr);
         boolean premium = p.isOnlineMode();
         WhitelistCache.Entry en = cache.get(p.getUsername());
-        if (en != null && en.active()) {
-            if (en.premium() && !premium || !en.premium() && premium) {
+        switch (admission(en, p.getUsername(), premium)) {
+            case PLAY -> {
+                sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), false));
+                return;
+            }
+            case WRONG_TYPE -> {
                 events.add(en.premium() ? "premium_name_offline" : "offline_name_premium", p.getUsername(), ip);
                 log.info("join denied from {}: wrong account type", net);
                 e.setResult(ResultedEvent.ComponentResult.denied(premium ? messages.needsOffline(p) : messages.needsPremium(p)));
                 return;
             }
-            sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), false));
-            return;
-        }
-        if (en != null && (Api.SUSPENDED.equals(en.status()) || Api.RESERVED.equals(en.status()))) {
-            e.setResult(ResultedEvent.ComponentResult.denied(
-                    Api.SUSPENDED.equals(en.status()) ? messages.banned(p) : messages.reserved(p)));
-            return;
+            case SUSPENDED -> {
+                e.setResult(ResultedEvent.ComponentResult.denied(messages.banned(p)));
+                return;
+            }
+            case WRONG_CASE -> {
+                e.setResult(ResultedEvent.ComponentResult.denied(messages.reservedSpelling(p, en.name())));
+                return;
+            }
+            case WAIT -> { }
         }
         if (!limits.enterPending(ipKey)) {
             events.add("waiting_room_full", p.getUsername(), ip);
@@ -226,6 +232,32 @@ final class Gate {
         }).delay(1, TimeUnit.MINUTES).repeat(1, TimeUnit.MINUTES).schedule();
     }
 
+    /** What a join gets, from the local copy of the names. */
+    enum Admission { PLAY, WAIT, SUSPENDED, WRONG_TYPE, WRONG_CASE }
+
+    /**
+     * Active names play (with the right account type), suspended ones stay out. Everything else waits in the waiting
+     * room with a link, never in a world: new names, requested, rejected, and reserved names of the old crew, whose
+     * link is a claim (same name, same offline UUID: inventory and builds are still there once approved). A reserved
+     * name only with the exact spelling of the reservation: the offline UUID depends on the case, another spelling would
+     * be another player in the worlds.
+     */
+    static Admission admission(WhitelistCache.Entry en, String name, boolean premium) {
+        if (en == null) {
+            return Admission.WAIT;
+        }
+        if (en.active()) {
+            return en.premium() == premium ? Admission.PLAY : Admission.WRONG_TYPE;
+        }
+        if (Api.SUSPENDED.equals(en.status())) {
+            return Admission.SUSPENDED;
+        }
+        if (Api.RESERVED.equals(en.status()) && !en.name().equals(name)) {
+            return Admission.WRONG_CASE;
+        }
+        return Admission.WAIT;
+    }
+
     /** The name was linked on the site and waits for an approver (status "requested" from GET /names). */
     private boolean requested(String name) {
         return Api.REQUESTED.equals(cache.status(name));
@@ -233,7 +265,8 @@ final class Gate {
 
     /** In the waiting room: the link to click, or "request sent, wait here" once the request exists. */
     private Component waitingMessage(Player p, Session s) {
-        return requested(s.name) ? messages.requestSent(p, minutesLeft(s)) : messages.link(p, s.link, minutesLeft(s));
+        return requested(s.name) ? messages.requestSent(p, minutesLeft(s))
+                : messages.link(p, s.link, minutesLeft(s), Api.RESERVED.equals(cache.status(s.name)));
     }
 
     private long minutesLeft(Session s) {
