@@ -147,9 +147,13 @@ final class Gate {
                 e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.reservedSpelling(null, cache.get(name).name())));
                 return;
             }
-            // an active offline name already has its LibreLogin account with the password (written by the sync,
-            // before LibreLogin looks at the name: otherwise the Mojang owner of the same name would be
-            // auto-registered as premium)
+            // an offline name of the app (reserved, claimed, active) gets its offline LibreLogin row now, before
+            // LibreLogin looks at the name: otherwise, if a Mojang account has the same name, LibreLogin registers
+            // it as premium and the offline player is asked for the original account
+            WhitelistCache.Entry en = cache.get(name);
+            if (keepsOfflineRow(en)) {
+                ensureOffline(en.name());
+            }
             lookups.put(key(name), new Lookup(name, Instant.now(), !fresh));
         });
     }
@@ -258,6 +262,29 @@ final class Gate {
         return Admission.WAIT;
     }
 
+    /**
+     * Names the app knows as offline accounts: reserved for the old crew (the admin said which ones are offline),
+     * claimed or requested from an offline client, active offline. Their LibreLogin row must exist and be offline
+     * before the join, and it is never removed when a waiting player leaves.
+     */
+    static boolean keepsOfflineRow(WhitelistCache.Entry en) {
+        return en != null && !en.premium()
+                && (Api.RESERVED.equals(en.status()) || Api.REQUESTED.equals(en.status()) || en.active());
+    }
+
+    private void ensureOffline(String name) {
+        try {
+            switch (ll.ensureOffline(name)) {
+                case CREATED -> log.info("offline LibreLogin account created for a name of the app");
+                case TURNED_OFFLINE -> log.warn("LibreLogin account of an offline name was premium: now offline");
+                case RESPELLED -> log.info("LibreLogin account of an offline name had another spelling: replaced");
+                case PRESENT -> { }
+            }
+        } catch (RuntimeException ex) {
+            log.warn("offline LibreLogin account not checked: {}", ex.getClass().getSimpleName());
+        }
+    }
+
     /** The name was linked on the site and waits for an approver (status "requested" from GET /names). */
     private boolean requested(String name) {
         return Api.REQUESTED.equals(cache.status(name));
@@ -347,7 +374,7 @@ final class Gate {
      */
     private void cleanupLater(String name, Instant seenAt) {
         server.getScheduler().buildTask(plugin, () -> {
-            if (!cache.active(name) && session(name).isEmpty()) {
+            if (!cache.active(name) && !keepsOfflineRow(cache.get(name)) && session(name).isEmpty()) {
                 try {
                     ll.deleteIfCreatedSince(name, seenAt.minusSeconds(5));
                 } catch (RuntimeException ex) {
@@ -505,9 +532,8 @@ final class Gate {
         try {
             LibreLoginBridge.Applied r = ll.applyPassword(n.name(), n.password());
             passwordRetry.remove(key(n.name()));
-            if (r == LibreLoginBridge.Applied.PREMIUM_CONFLICT) {
-                log.warn("password not applied: the name is premium in LibreLogin");
-                return;
+            if (r == LibreLoginBridge.Applied.TURNED_OFFLINE) {
+                log.warn("LibreLogin account of an active offline name was premium: now offline, password applied");
             }
             cache.markPasswordApplied(n.name(), n.version());
         } catch (RuntimeException ex) {

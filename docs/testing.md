@@ -19,7 +19,9 @@ The host name in the handshake does not matter: `raoulrondinella.dev`, `sbambapu
 name must lead to the same entrance.
 
 Use names that are not Mojang accounts: for a premium name LibreLogin asks for the Mojang handshake, which this
-client cannot do.
+client cannot do. The exception, on purpose: an offline **reserved** name that is also a Mojang account (e.g.
+`Pancake`, reserved as offline) must get the waiting room and the claim link (`--login` says "accepted", not "asks
+for the original account"): the plugin creates its offline LibreLogin account before LibreLogin asks Mojang.
 
 ## With a real client (Raoul)
 

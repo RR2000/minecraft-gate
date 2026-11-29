@@ -37,4 +37,19 @@ class GateAdmissionTest {
         assertEquals(WRONG_TYPE, Gate.admission(entry("Pippo", Api.ACTIVE, false), "Pippo", true));
         assertEquals(PLAY, Gate.admission(entry("Steve", Api.ACTIVE, true), "Steve", true));
     }
+
+    @Test
+    void offlineNamesOfTheAppKeepAnOfflineLibreLoginRow() {
+        // reserved as offline, claimed or requested offline, active offline: the row is made before LibreLogin asks
+        // Mojang, and kept when a waiting player leaves
+        assertTrue(Gate.keepsOfflineRow(entry("Old_Friend", Api.RESERVED, false)));
+        assertTrue(Gate.keepsOfflineRow(entry("Old_Friend", Api.REQUESTED, false)));
+        assertTrue(Gate.keepsOfflineRow(entry("Old_Friend", Api.ACTIVE, false)));
+        // premium names: LibreLogin and Mojang decide; rejected, suspended and unknown names: nothing kept
+        assertFalse(Gate.keepsOfflineRow(entry("Steve", Api.RESERVED, true)));
+        assertFalse(Gate.keepsOfflineRow(entry("Steve", Api.ACTIVE, true)));
+        assertFalse(Gate.keepsOfflineRow(entry("Pippo", Api.REJECTED, false)));
+        assertFalse(Gate.keepsOfflineRow(entry("Pippo", Api.SUSPENDED, false)));
+        assertFalse(Gate.keepsOfflineRow(null));
+    }
 }

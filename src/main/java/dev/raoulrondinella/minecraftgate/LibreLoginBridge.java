@@ -22,11 +22,13 @@ import java.util.function.Consumer;
  * LibreLogin has no user cache: what is written here is used by the next /login.
  */
 final class LibreLoginBridge {
-    enum Applied { CREATED, UPDATED, UNCHANGED, PREMIUM_CONFLICT }
+    enum Applied { CREATED, UPDATED, UNCHANGED, TURNED_OFFLINE }
+
+    enum Ensured { CREATED, TURNED_OFFLINE, RESPELLED, PRESENT }
 
     private final LibreLoginPlugin<Player, RegisteredServer> ll;
 
-    private LibreLoginBridge(LibreLoginPlugin<Player, RegisteredServer> ll) {
+    LibreLoginBridge(LibreLoginPlugin<Player, RegisteredServer> ll) {
         this.ll = ll;
     }
 
@@ -49,27 +51,61 @@ final class LibreLoginBridge {
 
     /**
      * Offline account with the password chosen on the site (BCrypt hash from the app). The name must have the right
-     * case: LibreLogin rejects joins whose case differs from last_nickname.
+     * case: LibreLogin rejects joins whose case differs from last_nickname. A row LibreLogin made premium (a Mojang
+     * owner of the same name showed up first) becomes offline: the app says the name is offline.
      */
     Applied applyPassword(String name, String bcrypt) {
         Bcrypt.LibreLoginHash h = Bcrypt.toLibreLogin(bcrypt);
         HashedPassword hp = new HashedPassword(h.hash(), h.salt(), h.algo());
         User u = db().getByName(name);
         if (u == null) {
-            Timestamp now = Timestamp.from(Instant.now());
-            db().insertUser(ll.createUser(crackedUuid(name), null, hp, name, now, now, null, null, null, null, null));
+            insertOffline(name, hp);
             return Applied.CREATED;
         }
-        if (u.getPremiumUUID() != null) {
-            return Applied.PREMIUM_CONFLICT;
-        }
-        if (hp.equals(u.getHashedPassword()) && name.equals(u.getLastNickname())) {
+        boolean wasPremium = u.getPremiumUUID() != null;
+        if (!wasPremium && hp.equals(u.getHashedPassword()) && name.equals(u.getLastNickname())) {
             return Applied.UNCHANGED;
         }
+        u.setPremiumUUID(null);
         u.setHashedPassword(hp);
         u.setLastNickname(name);
         db().updateUser(u);
-        return Applied.UPDATED;
+        return wasPremium ? Applied.TURNED_OFFLINE : Applied.UPDATED;
+    }
+
+    /**
+     * A name the app knows as offline (reserved for the old crew, claimed, or active) must have an offline row before
+     * LibreLogin sees the join. Without it LibreLogin (auto-register) asks Mojang, and if a Mojang account has the same
+     * name the offline player is asked for the original account and never reaches the waiting room. With an offline
+     * row LibreLogin never registers the name as premium (it looks the row up by name first).
+     * A row with another spelling and no password is replaced (the offline UUID follows the spelling); one with a
+     * password is left alone.
+     */
+    Ensured ensureOffline(String name) {
+        User u = db().getByName(name);
+        if (u == null) {
+            insertOffline(name, null);
+            return Ensured.CREATED;
+        }
+        if (!name.equals(u.getLastNickname())) {
+            if (u.getHashedPassword() != null) {
+                return Ensured.PRESENT;
+            }
+            db().deleteUser(u);
+            insertOffline(name, null);
+            return Ensured.RESPELLED;
+        }
+        if (u.getPremiumUUID() != null) {
+            u.setPremiumUUID(null);
+            db().updateUser(u);
+            return Ensured.TURNED_OFFLINE;
+        }
+        return Ensured.PRESENT;
+    }
+
+    private void insertOffline(String name, HashedPassword hp) {
+        Timestamp now = Timestamp.from(Instant.now());
+        db().insertUser(ll.createUser(crackedUuid(name), null, hp, name, now, now, null, null, null, null, null));
     }
 
     /**
