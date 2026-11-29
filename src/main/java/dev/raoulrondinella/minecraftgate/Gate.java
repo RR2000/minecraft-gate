@@ -59,6 +59,7 @@ final class Gate {
     private final LinkTokens tokens;
     private final Limits limits;
     private final SecurityEvents events;
+    private final Messages messages;
     private final Map<String, Lookup> lookups = new ConcurrentHashMap<>();
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     /** passwords not written to LibreLogin yet (failed write): retried every round, memory only */
@@ -78,8 +79,13 @@ final class Gate {
         this.cache = cache;
         this.ll = ll;
         this.events = events;
+        this.messages = new Messages(cfg.siteUrl());
         this.tokens = new LinkTokens(cfg.linkKey(), cfg.linkTtl(), Clock.systemUTC());
         this.limits = new Limits(cfg.limits(), Clock.systemUTC());
+    }
+
+    Messages messages() {
+        return messages;
     }
 
     void onOperatorChange(BiConsumer<String, Boolean> handler) {
@@ -114,11 +120,11 @@ final class Gate {
             case STARTED -> {
                 log.warn("burst of joins from {}: blocked for {} min", net, cfg.limits().burstBlock().toMinutes());
                 events.add("too_many_attempts", NAME.matcher(name).matches() ? name : null, ip);
-                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.burst()));
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.burst()));
                 return null;
             }
             case BLOCKED -> {
-                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.burst()));
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.burst()));
                 return null;
             }
             default -> { }
@@ -132,13 +138,13 @@ final class Gate {
             if (Api.SUSPENDED.equals(status)) {
                 events.add("suspended", name, ip);
                 log.info("join denied from {}: suspended", net);
-                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.banned()));
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.banned(null)));
                 return;
             }
             if (Api.RESERVED.equals(status)) {
                 events.add("reserved", name, ip);
                 log.info("join denied from {}: reserved name", net);
-                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Messages.reserved()));
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(messages.reserved(null)));
                 return;
             }
             // an active offline name already has its LibreLogin account with the password (written by the sync,
@@ -168,7 +174,7 @@ final class Gate {
             if (en.premium() && !premium || !en.premium() && premium) {
                 events.add(en.premium() ? "premium_name_offline" : "offline_name_premium", p.getUsername(), ip);
                 log.info("join denied from {}: wrong account type", net);
-                e.setResult(ResultedEvent.ComponentResult.denied(premium ? Messages.needsOffline() : Messages.needsPremium()));
+                e.setResult(ResultedEvent.ComponentResult.denied(premium ? messages.needsOffline(p) : messages.needsPremium(p)));
                 return;
             }
             sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), false));
@@ -176,13 +182,13 @@ final class Gate {
         }
         if (en != null && (Api.SUSPENDED.equals(en.status()) || Api.RESERVED.equals(en.status()))) {
             e.setResult(ResultedEvent.ComponentResult.denied(
-                    Api.SUSPENDED.equals(en.status()) ? Messages.banned() : Messages.reserved()));
+                    Api.SUSPENDED.equals(en.status()) ? messages.banned(p) : messages.reserved(p)));
             return;
         }
         if (!limits.enterPending(ipKey)) {
             events.add("waiting_room_full", p.getUsername(), ip);
             log.info("waiting room full for {} (waiting: {})", net, limits.pendingTotal());
-            e.setResult(ResultedEvent.ComponentResult.denied(Messages.tooMany()));
+            e.setResult(ResultedEvent.ComponentResult.denied(messages.tooMany(p)));
             cleanupLater(p.getUsername(), l.at());
             return;
         }
@@ -190,7 +196,7 @@ final class Gate {
             limits.leavePending(ipKey);
             events.add("too_many_links", p.getUsername(), ip);
             log.info("too many links this hour from {}", net);
-            e.setResult(ResultedEvent.ComponentResult.denied(Messages.tooMany()));
+            e.setResult(ResultedEvent.ComponentResult.denied(messages.tooMany(p)));
             cleanupLater(p.getUsername(), l.at());
             return;
         }
@@ -210,7 +216,7 @@ final class Gate {
         Player p = e.getPlayer();
         s.kick = server.getScheduler().buildTask(plugin, () -> {
             if (s.pending) {
-                p.disconnect(requested(s.name) ? Messages.waitTimeoutRequested() : Messages.waitTimeout());
+                p.disconnect(requested(s.name) ? messages.waitTimeoutRequested(p) : messages.waitTimeout(p));
             }
         }).delay(cfg.waitTime().toMillis(), TimeUnit.MILLISECONDS).schedule();
         s.reminder = server.getScheduler().buildTask(plugin, () -> {
@@ -227,7 +233,7 @@ final class Gate {
 
     /** In the waiting room: the link to click, or "request sent, wait here" once the request exists. */
     private Component waitingMessage(Player p, Session s) {
-        return requested(s.name) ? Messages.requestSent(p, minutesLeft(s)) : Messages.link(p, s.link, minutesLeft(s));
+        return requested(s.name) ? messages.requestSent(p, minutesLeft(s)) : messages.link(p, s.link, minutesLeft(s));
     }
 
     private long minutesLeft(Session s) {
@@ -258,7 +264,7 @@ final class Gate {
             e.setResult(ServerPreConnectEvent.ServerResult.allowed(wait.get()));
         } else {
             e.setResult(ServerPreConnectEvent.ServerResult.denied());
-            e.getPlayer().sendMessage(Messages.waitingNoWorlds(e.getPlayer()));
+            e.getPlayer().sendMessage(messages.waitingNoWorlds(e.getPlayer()));
         }
     }
 
@@ -276,7 +282,7 @@ final class Gate {
             Session s = sessions.get(p.getUniqueId());
             if (s == null || s.pending) {
                 e.setResult(CommandExecuteEvent.CommandResult.denied());
-                p.sendMessage(Messages.waitingNoWorlds(p));
+                p.sendMessage(messages.waitingNoWorlds(p));
             }
         }
     }
@@ -408,12 +414,12 @@ final class Gate {
         } else if (Api.REQUESTED.equals(n.status())) {
             // the player has just confirmed on the site: say at once that there is nothing more to click
             if (s.pending && (old == null || !Api.REQUESTED.equals(old.status())) && inWaitingRoom(player)) {
-                player.sendMessage(Messages.requestSent(player, minutesLeft(s)));
+                player.sendMessage(messages.requestSent(player, minutesLeft(s)));
             }
         } else if (Api.SUSPENDED.equals(n.status())) {
-            player.disconnect(Messages.banned());
+            player.disconnect(messages.banned(player));
         } else if (!s.pending) {
-            player.disconnect(Messages.revoked());
+            player.disconnect(messages.revoked(player));
         }
     }
 
@@ -438,7 +444,7 @@ final class Gate {
             return;
         }
         if (premiumName != s.premium) {
-            player.disconnect(Messages.approvedOtherKind());
+            player.disconnect(messages.approvedOtherKind(player));
             return;
         }
         s.pending = false;
@@ -446,10 +452,10 @@ final class Gate {
         limits.leavePending(s.ipKey);
         log.info("a waiting player was approved ({})", s.premium ? "premium" : "offline");
         if (s.premium) {
-            player.sendMessage(Messages.approvedPremium(player));
+            player.sendMessage(messages.approvedPremium(player));
             server.getServer(cfg.lobbyServer()).ifPresent(l -> player.createConnectionRequest(l).fireAndForget());
         } else {
-            player.sendMessage(Messages.approvedOffline(player));
+            player.sendMessage(messages.approvedOffline(player));
         }
     }
 
@@ -495,9 +501,9 @@ final class Gate {
 
     // ---------------------------------------------------------------- for the panel commands
 
-    boolean kick(String name, Component reason) {
+    boolean kick(String name, String reason) {
         Optional<Player> p = server.getPlayer(name);
-        p.ifPresent(x -> x.disconnect(reason));
+        p.ifPresent(x -> x.disconnect(messages.kicked(x, reason)));
         return p.isPresent();
     }
 

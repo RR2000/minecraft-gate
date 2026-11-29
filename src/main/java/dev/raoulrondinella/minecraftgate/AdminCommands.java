@@ -132,7 +132,7 @@ final class AdminCommands {
             }
             case "kick" -> {
                 String name = player(str(args, "name"));
-                boolean online = gate.kick(name, Messages.kicked(str(args, "reason")));
+                boolean online = gate.kick(name, str(args, "reason"));
                 yield new Outcome(true, online ? "disconnected" : "not online");
             }
             case "wake" -> {
@@ -174,7 +174,7 @@ final class AdminCommands {
         Optional<RegisteredServer> lobby = server.getServer(cfg.lobbyServer());
         List<CompletableFuture<?>> moves = new ArrayList<>();
         for (Player p : rs.getPlayersConnected()) {
-            p.sendMessage(Messages.worldStopping(p));
+            p.sendMessage(gate.messages().worldStopping(p));
             lobby.ifPresent(l -> moves.add(p.createConnectionRequest(l).connect()));
         }
         try {

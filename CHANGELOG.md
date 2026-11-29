@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.2
+
+- The site in the texts and in the link comes from the new `MC_GATE_SITE_URL` (default
+  `https://minecraft.raoulrondinella.dev`; develop: `https://minecraft-dev.raoulrondinella.dev`). The link is
+  `${MC_GATE_SITE_URL}/c/<token>` unless `MC_GATE_LINK_BASE` is set. Before, the texts always said
+  `minecraft.raoulrondinella.dev`, on develop too.
+- No Italian for clients that are not in Italian: disconnect screens are English, translated only when the client's
+  locale is Italian (before, they always added the Italian line). Refused joins, before the client sends its locale,
+  are English only.
+
 ## 1.1.1
 
 Clearer waiting room once the request is sent:

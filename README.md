@@ -11,7 +11,8 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
   if the app is down, active players still get in; suspended and reserved names stay out.
 - Anyone who is not active lands in the **`waiting`** room (PicoLimbo): no `/server`, no commands, no worlds, sent
   away after 5 minutes. In chat they get a signed, clickable link
-  `https://minecraft.raoulrondinella.dev/c/<token>` to request access. The plugin writes nothing to the app: the
+  `https://minecraft.raoulrondinella.dev/c/<token>` (the site of `MC_GATE_SITE_URL`; on develop
+  `minecraft-dev.raoulrondinella.dev`) to request access. The plugin writes nothing to the app: the
   request only exists once the player opens the link, signs in and confirms.
 - Once the request is there (the name is `requested` in `GET /names`), the chat stops showing the link and says
   "Request sent, waiting for approval: stay here, you are moved in automatically". If the 5 minutes run out first,
@@ -30,8 +31,9 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
 - Refused logins (denied joins, wrong passwords, bursts) go to the app for the panel. The logs carry no player names
   and no full addresses (IPv4 /24, IPv6 /48).
 
-Player messages are in English, with an Italian translation picked from the client's locale (chat). Disconnect
-screens shown before the client sends its locale carry both.
+Player messages are in English, with an Italian translation picked from the client's locale. Screens shown before
+the client sends its locale (a refused join) are in English only. The site named in the texts and the link is the
+host of `MC_GATE_SITE_URL`.
 
 ## How a player gets in
 
@@ -109,7 +111,8 @@ closed for everyone**.
 | `MC_GATE_SYNC_SECONDS` | `10` | how often: name changes from the app, refused logins (also on every join) |
 | `MC_GATE_COMMANDS_SECONDS` | `3` | how often: the panel command queue |
 | `MC_GATE_WORLDS_SECONDS` | `30` | how often: proxy, world and player status |
-| `MC_GATE_LINK_BASE` | `https://minecraft.raoulrondinella.dev/c/` | start of the link |
+| `MC_GATE_SITE_URL` | `https://minecraft.raoulrondinella.dev` | the minecraft-access site: shown in the texts (its host) and start of the link; develop: `https://minecraft-dev.raoulrondinella.dev` |
+| `MC_GATE_LINK_BASE` | `${MC_GATE_SITE_URL}/c/` | start of the link, only to override it |
 | `MC_GATE_LINK_MINUTES` | `15` | link validity |
 | `MC_GATE_WAIT_SERVER` | `waiting` | Velocity server of the waiting room |
 | `MC_GATE_LOBBY_SERVER` | `lobby` | where an approved premium player goes |

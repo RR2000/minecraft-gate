@@ -24,7 +24,7 @@ client cannot do.
 ## With a real client (Raoul)
 
 To do once the bench (or prod) is ready. You need an original Minecraft account and an offline client (or a second
-launcher). For each test: what to do, what must happen. With the game in Italian the chat messages are in Italian.
+launcher). For each test: what to do, what must happen. With the game in Italian the plugin's messages are in Italian, otherwise in English.
 
 1. **Offline stranger.** Join with a name never seen before.
    Expect: a limbo with the "Waiting for approval" boss bar, a yellow message in chat with the link

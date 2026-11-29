@@ -31,6 +31,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("com.google.code.gson:gson:2.14.0")
+    // the texts (Messages) are rendered in the tests with the same Adventure/MiniMessage the proxy provides
+    testImplementation("com.velocitypowered:velocity-api:4.3.1")
     // only to prove that converted hashes verify with the same library LibreLogin uses (BCrypt-2A)
     testImplementation("at.favre.lib:bcrypt:0.10.2")
 }

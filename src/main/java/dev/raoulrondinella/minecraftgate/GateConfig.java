@@ -1,6 +1,8 @@
 package dev.raoulrondinella.minecraftgate;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,7 +19,7 @@ import java.util.function.Function;
  */
 public record GateConfig(
         String appUrl, Duration appTimeout, Duration syncEvery, Duration commandsEvery, Duration worldsEvery,
-        String linkBase, Duration linkTtl,
+        String siteUrl, String linkBase, Duration linkTtl,
         String waitServer, String lobbyServer, Duration waitTime,
         Limits.Settings limits,
         List<String> worlds,
@@ -34,7 +36,8 @@ public record GateConfig(
         DEFAULTS.put("MC_GATE_SYNC_SECONDS", "10");
         DEFAULTS.put("MC_GATE_COMMANDS_SECONDS", "3");
         DEFAULTS.put("MC_GATE_WORLDS_SECONDS", "30");
-        DEFAULTS.put("MC_GATE_LINK_BASE", "https://minecraft.raoulrondinella.dev/c/");
+        DEFAULTS.put("MC_GATE_SITE_URL", "https://minecraft.raoulrondinella.dev");
+        DEFAULTS.put("MC_GATE_LINK_BASE", "");
         DEFAULTS.put("MC_GATE_LINK_MINUTES", "15");
         DEFAULTS.put("MC_GATE_WAIT_SERVER", "waiting");
         DEFAULTS.put("MC_GATE_LOBBY_SERVER", "lobby");
@@ -65,13 +68,16 @@ public record GateConfig(
                 throw new IllegalArgumentException(k + " is not a number");
             }
         };
+        String siteUrl = siteUrl(get.apply("MC_GATE_SITE_URL"));
+        String linkBase = get.apply("MC_GATE_LINK_BASE");
         return new GateConfig(
                 get.apply("MC_ACCESS_URL"),
                 Duration.ofMillis(num.apply("MC_GATE_APP_TIMEOUT_MS")),
                 Duration.ofSeconds(num.apply("MC_GATE_SYNC_SECONDS")),
                 Duration.ofSeconds(num.apply("MC_GATE_COMMANDS_SECONDS")),
                 Duration.ofSeconds(num.apply("MC_GATE_WORLDS_SECONDS")),
-                get.apply("MC_GATE_LINK_BASE"),
+                siteUrl,
+                linkBase.isEmpty() ? siteUrl + "/c/" : linkBase,
                 Duration.ofMinutes(num.apply("MC_GATE_LINK_MINUTES")),
                 get.apply("MC_GATE_WAIT_SERVER"),
                 get.apply("MC_GATE_LOBBY_SERVER"),
@@ -92,6 +98,26 @@ public record GateConfig(
                 secret(env, "MC_PLUGIN_TOKEN"),
                 secret(env, "MC_LINK_KEY"),
                 secret(env, "MC_RCON_PASSWORD"));
+    }
+
+    /** The site URL without the trailing slash; only http(s) with a host. */
+    static String siteUrl(String v) {
+        String u = v.endsWith("/") ? v.substring(0, v.length() - 1) : v;
+        URI uri;
+        try {
+            uri = new URI(u);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("MC_GATE_SITE_URL is not a URL");
+        }
+        if (!("https".equals(uri.getScheme()) || "http".equals(uri.getScheme())) || uri.getHost() == null) {
+            throw new IllegalArgumentException("MC_GATE_SITE_URL must be http(s)://<host>");
+        }
+        return u;
+    }
+
+    /** The site as players read it in the texts: the host name (minecraft.raoulrondinella.dev). */
+    public String site() {
+        return URI.create(siteUrl).getHost();
     }
 
     static String secret(Function<String, String> env, String name) throws IOException {
@@ -120,6 +146,6 @@ public record GateConfig(
 
     @Override
     public String toString() {
-        return "GateConfig[app=" + appUrl + ", worlds=" + worlds + ", docker=" + dockerEndpoint + "]";
+        return "GateConfig[app=" + appUrl + ", site=" + siteUrl + ", worlds=" + worlds + ", docker=" + dockerEndpoint + "]";
     }
 }

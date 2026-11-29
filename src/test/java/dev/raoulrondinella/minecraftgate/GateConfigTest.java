@@ -37,6 +37,36 @@ class GateConfigTest {
     }
 
     @Test
+    void siteAndLinkFromTheDefaultProd() throws Exception {
+        GateConfig c = GateConfig.from(Map.<String, String>of()::get);
+        assertEquals("https://minecraft.raoulrondinella.dev", c.siteUrl());
+        assertEquals("minecraft.raoulrondinella.dev", c.site());
+        assertEquals("https://minecraft.raoulrondinella.dev/c/", c.linkBase());
+    }
+
+    @Test
+    void linkFollowsTheSite() throws Exception {
+        GateConfig c = GateConfig.from(Map.of("MC_GATE_SITE_URL", " https://minecraft-dev.raoulrondinella.dev/ ")::get);
+        assertEquals("https://minecraft-dev.raoulrondinella.dev", c.siteUrl());
+        assertEquals("minecraft-dev.raoulrondinella.dev", c.site());
+        assertEquals("https://minecraft-dev.raoulrondinella.dev/c/", c.linkBase());
+    }
+
+    @Test
+    void explicitLinkBaseWins() throws Exception {
+        GateConfig c = GateConfig.from(Map.of("MC_GATE_SITE_URL", "https://minecraft-dev.raoulrondinella.dev",
+                "MC_GATE_LINK_BASE", "http://127.0.0.1:8091/c/")::get);
+        assertEquals("http://127.0.0.1:8091/c/", c.linkBase());
+        assertEquals("minecraft-dev.raoulrondinella.dev", c.site());
+    }
+
+    @Test
+    void wrongSite() {
+        assertThrows(IllegalArgumentException.class, () -> GateConfig.from(Map.of("MC_GATE_SITE_URL", "minecraft-dev.raoulrondinella.dev")::get));
+        assertThrows(IllegalArgumentException.class, () -> GateConfig.from(Map.of("MC_GATE_SITE_URL", "ftp://x.dev")::get));
+    }
+
+    @Test
     void wrongNumber() {
         assertThrows(IllegalArgumentException.class, () -> GateConfig.from(Map.of("MC_GATE_WAIT_MINUTES", "five")::get));
     }
