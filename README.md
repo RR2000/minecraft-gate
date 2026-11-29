@@ -46,7 +46,8 @@ client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
                         |  burst from the same address?                 -> out, "Too many attempts"
                         |  GET /names?after=<last version> (or the local copy)
                         |  suspended, or reserved with another spelling -> out
-                        |  active offline: LibreLogin account with the app's hash (before LibreLogin sees the name)
+                        |  offline name of the app (reserved offline, requested, active): offline LibreLogin
+                        |    account now, before LibreLogin asks Mojang (the active ones with the app's hash)
                       LibreLogin: premium -> Mojang; offline -> "login" limbo and /login
                       Login (minecraft-gate)
                         |  active but wrong account type (premium/offline) -> out
@@ -62,6 +63,13 @@ client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
 
 LibreLogin creates a row in its database for every new name that shows up. If a waiting player leaves without
 being approved, the plugin deletes that row (only if it was created during that connection and has no password).
+
+Offline names the app knows (reserved by the admin as offline, requested from an offline client, active offline) get
+their offline LibreLogin row at PreLogin, before LibreLogin looks at the name, and keep it when the player leaves.
+With `auto-register=true` LibreLogin asks Mojang about every name it has no row for: if a Mojang account has the same
+name, it registers the name as premium and the offline player is asked for the original account and never reaches
+the waiting room. With the row already there LibreLogin never asks. A row LibreLogin had made premium for such a name
+becomes offline (the app decides the type); premium names are left to LibreLogin and Mojang.
 
 ## Installation
 

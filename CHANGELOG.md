@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.3
+
+- Offline names of the app (reserved as offline, requested from an offline client, active offline) get their offline
+  LibreLogin account at PreLogin, before LibreLogin looks at the name, and keep it when a waiting player leaves.
+  Before, LibreLogin (`auto-register=true`) asked Mojang about a reserved name it did not know: if a Mojang account
+  had the same name, the old friend was asked for the original account and never reached the waiting room.
+  Needs minecraft-access with the account type of reserved names (`premium` of a reserved name = the type the admin
+  gave; before, every reserved name was offline).
+- A LibreLogin row that is premium for a name the app says is offline becomes offline (also when the password of an
+  active offline name is written; before, the password was not applied).
+
 ## 1.1.2
 
 - The site in the texts and in the link comes from the new `MC_GATE_SITE_URL` (default
