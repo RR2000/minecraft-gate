@@ -12,8 +12,11 @@ and disconnects, sends commands at given times. The fake app is driven from deve
 (`/test/approve`, `/test/state`, `/test/command`, `/test/link`, `/test/down`, `/test/dump`).
 
 ```
-python3 -I mcping.py --join fgx_alpha lobby.raoulrondinella.dev 127.0.0.1 25599 30 8 "server sbambapuncs"
+python3 -I mcping.py --join fgx_alpha raoulrondinella.dev 127.0.0.1 25599 30 8 "server sbambapuncs"
 ```
+
+The host name in the handshake does not matter: `raoulrondinella.dev`, `sbambapuncs.raoulrondinella.dev` or a made-up
+name must lead to the same entrance.
 
 Use names that are not Mojang accounts: for a premium name LibreLogin asks for the Mojang handshake, which this
 client cannot do.
