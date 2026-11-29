@@ -9,6 +9,10 @@
 - No Italian for clients that are not in Italian: disconnect screens are English, translated only when the client's
   locale is Italian (before, they always added the Italian line). Refused joins, before the client sends its locale,
   are English only.
+- Reserved names (the old crew) are no longer refused at the door: they get the waiting room and a link like a new
+  name, and the link is a claim in minecraft-access (same name, same offline UUID). They reach no world until the
+  claim is approved. Only the exact spelling of the reservation: another case would be another offline UUID, so it
+  is refused with the right spelling (refused-login reason `reserved_wrong_case` instead of `reserved`).
 
 ## 1.1.1
 

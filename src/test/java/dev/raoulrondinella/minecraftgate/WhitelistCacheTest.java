@@ -24,22 +24,22 @@ class WhitelistCacheTest {
         List<WhitelistCache.Entry> before = c.apply(new Api.Names(12, false, List.of(
                 name("Steve", Api.ACTIVE, true, null, false, 10),
                 name("Pippo", Api.ACTIVE, false, "h", false, 11),
-                name("DottTuono", Api.RESERVED, false, null, false, 12))));
+                name("Old_Friend", Api.RESERVED, false, null, false, 12))));
         assertEquals(3, before.size());
         assertNull(before.get(0), "new names: no previous entry");
         assertTrue(c.active("steve"), "case-insensitive");
-        assertEquals(Api.RESERVED, c.status("dotttuono"));
+        assertEquals(Api.RESERVED, c.status("old_friend"));
         assertNull(c.status("Stranger"));
         assertEquals(12, c.cursor());
         assertEquals(2, c.activeCount());
 
         c.markPasswordApplied("Pippo", 11);
         before = c.apply(new Api.Names(14, false, List.of(name("Steve", Api.SUSPENDED, true, null, false, 13),
-                name("DottTuono", Api.ACTIVE, false, null, false, 14))));
+                name("Old_Friend", Api.ACTIVE, false, null, false, 14))));
         assertTrue(before.get(0).active());
         assertEquals(Api.SUSPENDED, c.status("Steve"));
         assertFalse(c.active("Steve"));
-        assertTrue(c.active("DottTuono"));
+        assertTrue(c.active("Old_Friend"));
         assertEquals(11, c.appliedPasswordVersion("Pippo"), "the applied version survives other changes");
         assertEquals(14, c.cursor());
     }
@@ -63,7 +63,7 @@ class WhitelistCacheTest {
         Path f = dir.resolve("sub/w.json");
         WhitelistCache c = new WhitelistCache(f);
         c.apply(new Api.Names(7, false, List.of(name("Pippo", Api.ACTIVE, false, "$2a$10$secret", false, 7),
-                name("Rugger", Api.RESERVED, false, null, false, 5))));
+                name("Old_Mate", Api.RESERVED, false, null, false, 5))));
         c.markPasswordApplied("Pippo", 7);
         c.saveIfDirty();
         String json = Files.readString(f);
@@ -72,7 +72,7 @@ class WhitelistCacheTest {
         d.load();
         assertTrue(d.active("pippo"));
         assertEquals(7, d.appliedPasswordVersion("Pippo"));
-        assertEquals(Api.RESERVED, d.status("rugger"));
+        assertEquals(Api.RESERVED, d.status("old_mate"));
         assertEquals(7, d.cursor());
     }
 
