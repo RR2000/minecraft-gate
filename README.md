@@ -1,7 +1,11 @@
 # minecraft-gate
 
-A **Velocity 4.3.x** plugin that guards the ferraglia Minecraft worlds (`lobby.raoulrondinella.dev`). It replaces
+A **Velocity 4.3.x** plugin that guards the ferraglia Minecraft worlds (`raoulrondinella.dev`, default port). It replaces
 the YAWL whitelist and the old sync script.
+
+The plugin never looks at the host name the client used: `raoulrondinella.dev`, `lobby.raoulrondinella.dev` or any
+other name all get the same entrance (login or waiting room, then the lobby). Worlds are reached from inside, with
+`/server`; Velocity has no forced hosts.
 
 - On every join it asks the **minecraft-access** app what changed and decides from its local copy of the names:
   if the app is down, active players still get in; suspended and reserved names stay out.
