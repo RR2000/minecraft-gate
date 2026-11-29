@@ -210,14 +210,24 @@ final class Gate {
         Player p = e.getPlayer();
         s.kick = server.getScheduler().buildTask(plugin, () -> {
             if (s.pending) {
-                p.disconnect(Messages.waitTimeout());
+                p.disconnect(requested(s.name) ? Messages.waitTimeoutRequested() : Messages.waitTimeout());
             }
         }).delay(cfg.waitTime().toMillis(), TimeUnit.MILLISECONDS).schedule();
         s.reminder = server.getScheduler().buildTask(plugin, () -> {
             if (s.pending && inWaitingRoom(p)) {
-                p.sendMessage(Messages.link(p, s.link, minutesLeft(s)));
+                p.sendMessage(waitingMessage(p, s));
             }
         }).delay(1, TimeUnit.MINUTES).repeat(1, TimeUnit.MINUTES).schedule();
+    }
+
+    /** The name was linked on the site and waits for an approver (status "requested" from GET /names). */
+    private boolean requested(String name) {
+        return Api.REQUESTED.equals(cache.status(name));
+    }
+
+    /** In the waiting room: the link to click, or "request sent, wait here" once the request exists. */
+    private Component waitingMessage(Player p, Session s) {
+        return requested(s.name) ? Messages.requestSent(p, minutesLeft(s)) : Messages.link(p, s.link, minutesLeft(s));
     }
 
     private long minutesLeft(Session s) {
@@ -256,7 +266,7 @@ final class Gate {
     public void onServerPostConnect(ServerPostConnectEvent e) {
         Session s = sessions.get(e.getPlayer().getUniqueId());
         if (s != null && s.pending && inWaitingRoom(e.getPlayer())) {
-            e.getPlayer().sendMessage(Messages.link(e.getPlayer(), s.link, minutesLeft(s)));
+            e.getPlayer().sendMessage(waitingMessage(e.getPlayer(), s));
         }
     }
 
@@ -394,6 +404,11 @@ final class Gate {
         if (n.active()) {
             if (s.pending) {
                 promote(s, player, n.premium());
+            }
+        } else if (Api.REQUESTED.equals(n.status())) {
+            // the player has just confirmed on the site: say at once that there is nothing more to click
+            if (s.pending && (old == null || !Api.REQUESTED.equals(old.status())) && inWaitingRoom(player)) {
+                player.sendMessage(Messages.requestSent(player, minutesLeft(s)));
             }
         } else if (Api.SUSPENDED.equals(n.status())) {
             player.disconnect(Messages.banned());

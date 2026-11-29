@@ -57,6 +57,18 @@ final class Messages {
                 Placeholder.unparsed("min", Long.toString(minutesLeft)));
     }
 
+    /** The request was sent from the link: nothing more to click, wait here (or come back once approved). */
+    static Component requestSent(Player p, long minutesLeft) {
+        String en = "<green><b>Request sent, waiting for approval.</b></green>\n<gray>Stay here: as soon as it is "
+                + "approved you are moved in automatically (<white><min></white> more min). If you leave, come back once "
+                + "it is approved: <aqua><site></aqua> > My Minecraft accounts shows it.</gray>";
+        String it = "<green><b>Richiesta inviata, in attesa di approvazione.</b></green>\n<gray>Resta qui: appena viene "
+                + "approvata entri da solo (ancora <white><min></white> min). Se esci, rientra quando e' approvata: lo "
+                + "vedi su <aqua><site></aqua> > I miei account Minecraft.</gray>";
+        return MM.deserialize(italian(p) ? it : en, Placeholder.unparsed("min", Long.toString(minutesLeft)),
+                Placeholder.unparsed("site", SITE));
+    }
+
     static Component waitingNoWorlds(Player p) {
         return mm(italian(p)
                 ? "<yellow>Sei in attesa di approvazione: i mondi si aprono quando la richiesta e' approvata.</yellow>"
@@ -80,11 +92,21 @@ final class Messages {
 
     // ---- disconnect screens
 
+    /** End of the waiting time, the request was sent from the link and waits for an approver. */
+    static Component waitTimeoutRequested() {
+        return both("<yellow>Your request is waiting for approval.</yellow>\nCome back once it is approved: you can "
+                        + "check it at <aqua>" + SITE + "</aqua> > My Minecraft accounts.",
+                "La tua richiesta aspetta l'approvazione. Rientra quando e' approvata: lo vedi sul sito, in "
+                        + "I miei account Minecraft.");
+    }
+
+    /** End of the waiting time, no request from the link. */
     static Component waitTimeout() {
-        return both("<yellow>Waiting time is over (5 minutes).</yellow>\nIf you opened the link, come back once the "
-                        + "request is approved. Otherwise join again to get a new link.\n<aqua>" + SITE + "</aqua>",
-                "Tempo d'attesa finito. Se hai aperto il link, rientra quando la richiesta e' approvata; altrimenti "
-                        + "rientra per averne uno nuovo.");
+        return both("<yellow>Waiting time is over (5 minutes) and no request came from the link.</yellow>\nJoin "
+                        + "again: a new link shows up in the chat. Click it, sign in and confirm.\n<aqua>" + SITE
+                        + "</aqua>",
+                "Tempo d'attesa finito e dal link non e' arrivata nessuna richiesta. Rientra: in chat arriva un link "
+                        + "nuovo. Cliccalo, entra con il tuo account e conferma.");
     }
 
     static Component reserved() {

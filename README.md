@@ -12,7 +12,11 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
 - Anyone who is not active lands in the **`waiting`** room (PicoLimbo): no `/server`, no commands, no worlds, sent
   away after 5 minutes. In chat they get a signed, clickable link
   `https://minecraft.raoulrondinella.dev/c/<token>` to request access. The plugin writes nothing to the app: the
-  request only exists once someone opens the link.
+  request only exists once the player opens the link, signs in and confirms.
+- Once the request is there (the name is `requested` in `GET /names`), the chat stops showing the link and says
+  "Request sent, waiting for approval: stay here, you are moved in automatically". If the 5 minutes run out first,
+  the disconnect screen says the request is waiting and to come back once it is approved (the site shows it under
+  "My Minecraft accounts"; prod also sends an e-mail).
 - When the request is approved (the app's `lobby` command arrives within ~3 seconds, the name sync within 10): a premium player still in the waiting room
   is moved to the lobby with "Approved, welcome!", an offline player gets "Approved! Type /login <the password you
   chose>".
@@ -45,7 +49,8 @@ client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
                       ServerPreConnect (minecraft-gate, before AutoStopper)
                         |  waiting: any target becomes "waiting"; from inside -> denied
                         |  AutoStopper only looks at the server in the result: waiting room or none = nothing wakes
-                      "waiting" room: link in chat every minute, commands denied, out after 5 minutes
+                      "waiting" room: link in chat every minute (once requested: "request sent, wait here"),
+                        commands denied, out after 5 minutes (once requested: "waiting for approval, come back")
                       "lobby" command or name sync: approved -> lobby (premium) or /login (offline)
 ```
 
@@ -136,7 +141,8 @@ is authoritative. How the plugin uses it:
   wrong answers `404`; any non-2xx or a timeout counts as "app down" (the local copy is used, retried next round).
 - **`GET /names?after=<version>`**: every `MC_GATE_SYNC_SECONDS` and on every join (so the decision is fresh), pages
   until `more` is false. The plugin keeps the last `version`; names are never deleted.
-  - `status`: `active` may play; `requested`, `rejected` and names never seen go to the waiting room with a new link;
+  - `status`: `active` may play; `requested`, `rejected` and names never seen go to the waiting room with a new link
+    (`requested`: the chat says "request sent, wait here" instead of the link, and so does the final disconnect);
     `reserved` and `suspended` are refused at the door (reserved names of the old crew: nobody joins with them until
     they are claimed; suspended: banned).
   - `premium` must match the connection: an active premium name needs Mojang (LibreLogin), an active offline name
