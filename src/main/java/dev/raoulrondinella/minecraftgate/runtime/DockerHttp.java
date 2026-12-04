@@ -57,6 +57,36 @@ public final class DockerHttp {
         }
     }
 
+    /** GET with the raw bytes of the answer (container logs: binary frames). */
+    public byte[] getBytes(String path, Duration timeout) throws IOException {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(base + path)).timeout(timeout).GET().build();
+        try {
+            HttpResponse<byte[]> r = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            if (r.statusCode() != 200) {
+                throw new StatusException(r.statusCode());
+            }
+            return r.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted", e);
+        }
+    }
+
+    /** An answer other than 200 (404: no such container, 403: not allowed by the socket-proxy). */
+    public static final class StatusException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int status;
+
+        public StatusException(int status) {
+            super("HTTP " + status);
+            this.status = status;
+        }
+
+        public int status() {
+            return status;
+        }
+    }
+
     public Response ok(Response r, String what) throws IOException {
         if (r.status() / 100 != 2 && r.status() != 304) {
             throw new IOException(what + ": HTTP " + r.status() + " " + message(r));

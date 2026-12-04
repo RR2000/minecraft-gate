@@ -31,7 +31,15 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
   claim it (the offline UUID depends on upper and lower case): another spelling is refused at the door with the
   right one.
 - Proxy, world and player status to the app every 30 seconds, without waking anything up.
-- Panel commands from the app's queue: lobby, kick, wake, sleep, backup now; operator on/off from the names.
+- Panel commands from the app's queue: lobby, kick, wake, sleep, backup now, admin messages (`say`: everyone, one
+  world or one player, shown as `[Admin]` in gold, always plain text) and console commands on a running world
+  (`console`, through RCON; `stop`, `op`, `whitelist`, `save-off`... refused); operator on/off from the names.
+- The panel's **console**: chat, joins, leaves and moves (Velocity events, only for players past the login: never
+  the waiting room or the login limbo, never commands) and the container logs of the proxy and the worlds (read
+  through the socket-proxy) go to the app every 2 seconds. The app masks the addresses before writing anything.
+- **Waking up**: while a sleeping world wakes up for them, waiting players see a boss bar refreshed every second with
+  the seconds so far and about how long it takes (median of the last measured wakes), then a chat line when the world
+  is ready, did not wake up, or takes too long.
 - Refused logins (denied joins, wrong passwords, bursts) go to the app for the panel. The logs carry no player names
   and no full addresses (IPv4 /24, IPv6 /48).
 
@@ -95,9 +103,12 @@ LibreLogin is required (hard dependency: Velocity loads it first). AutoStopper s
    the backup container. Only inspect, start and stop of containers named `minecraft-*`:
 
    ```
-   -allowGET=^(/v[0-9.]+)?/(_ping|containers/minecraft-(<worlds>|backup)/json)$
+   -allowGET=^(/v[0-9.]+)?/(_ping|containers/minecraft-(<worlds>|backup)/json|containers/minecraft-(proxy|<worlds>)/logs)$
    -allowPOST=^(/v[0-9.]+)?/containers/minecraft-(<worlds>|backup)/(start|stop)$
    ```
+
+   The `logs` part is for the panel's console (read only); without it the console gets only chat, joins and leaves
+   (one warning in the log).
 5. **Worlds**: RCON on, with the same password for all of them (`RCON_PASSWORD` of `itzg/minecraft-server`), used
    only for operator changes and for saving before a backup.
 6. **Backup now**: a `minecraft-backup` container, created and stopped, that runs the backup and exits; the plugin
@@ -141,10 +152,14 @@ closed for everyone**.
 | `MC_GATE_BACKUP_CONTAINER` | `minecraft-backup` | backup container |
 | `MC_GATE_BACKUP_TIMEOUT_MINUTES` | `60` | longest wait for the backup |
 | `MC_GATE_RCON_PORT` | `25575` | RCON port of the worlds |
+| `MC_GATE_LOGS_SECONDS` | `2` | how often: console lines to the app (container logs and events); `0` = no container logs |
+| `MC_GATE_PROXY_CONTAINER` | `minecraft-proxy` | container of the proxy, for its log in the console |
+| `MC_GATE_LOGIN_SERVER` | `login` | Velocity server of LibreLogin's limbo (no chat from there in the console) |
 
 Files in the plugin folder (`plugins/minecraft-gate/`): `whitelist-cache.json` (names with status, premium flag,
 the version whose password is already in LibreLogin and the operator flag already applied: never hashes) and `pending-ops.json` (operator changes
-for sleeping worlds, applied when they wake up).
+for sleeping worlds, applied when they wake up), `logs-cursor.json` (time of the last container log line sent, per
+container) and `wake-times.json` (the last 5 wake durations per world, for the estimate).
 
 ## API contract (plugin -> minecraft-access)
 
@@ -171,7 +186,11 @@ is authoritative. How the plugin uses it:
   `{"result": "done"|"failed", "message": "..."}` (500 characters at most). Kinds: `lobby` (name approved: sync and
   promote), `kick` (`name`, `reason`), `wake`/`sleep` (`world`, container `minecraft-<world>` through the socket-proxy;
   before sleeping players go back to the lobby), `backup` (`world`: saved through RCON, then the `minecraft-backup`
-  container runs). A command handed out again (result not delivered) gets the stored result, it is not run twice.
+  container runs), `say` (`target` `all`|`world`|`player`, `world` or `name`, `text`: plain text, at most 256
+  characters, `[Admin]` prefix; a player not online = failed), `console` (`world`, `command`: through RCON on a
+  running world, the answer as message; refused words: stop, restart, reload, rl, op, deop, whitelist, save-off,
+  save-on, ban-ip, pardon-ip). `say` and `console` older than 2 minutes are refused (failed, not run).
+  A command handed out again (result not delivered) gets the stored result, it is not run twice.
 - **`POST /status`** every `MC_GATE_WORLDS_SECONDS`: `{"proxy": {"version"}, "worlds": [{"name", "status", "version",
   "players"}], "online": [{"name", "world"}]}`. World `status`: `online` (answers the ping), `starting` (container
   running, no answer yet), `asleep` (container stopped: never pinged), `off` (no container or no answer). `world` of
@@ -180,6 +199,11 @@ is authoritative. How the plugin uses it:
   `premium_name_offline`, `offline_name_premium`, `waiting_room_full`, `too_many_links`, `too_many_attempts`,
   `wrong_password`. The app turns the address into a keyed fingerprint at once and detects bursts itself; the plugin
   never logs it.
+
+- **`POST /console`** every `MC_GATE_LOGS_SECONDS` when there is something: `{"lines": [{"source", "kind", "at",
+  "name", "text", "level"}]}`, at most 500 lines. `source` = `proxy` or a Velocity server; `kind` `log` (container
+  log line, `name` empty), `chat`, `join`, `leave`, `switch`. Kept in memory while the app does not answer (at most
+  5000 lines, then a "lines lost" note).
 
 ### The game link (`/c/<token>`)
 

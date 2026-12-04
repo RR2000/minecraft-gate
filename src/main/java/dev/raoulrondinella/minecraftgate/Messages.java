@@ -174,6 +174,74 @@ final class Messages {
                 "<yellow>Il tuo accesso a ferraglia e' stato sospeso.</yellow>");
     }
 
+    // ---- messages of the admin (console of the panel): the text is plain, never parsed (no tags, no links)
+
+    /** To everyone or to a world: "[Admin] text" with the prefix in gold. */
+    static Component adminBroadcast(String text) {
+        return Component.text()
+                .append(Component.text("[Admin]", NamedTextColor.GOLD, TextDecoration.BOLD))
+                .append(Component.text(" " + text, NamedTextColor.WHITE))
+                .build();
+    }
+
+    /** To one player: "[Admin -> you] text", in the colours of a private message. */
+    static Component adminPrivate(Player p, String text) {
+        return Component.text()
+                .append(Component.text(italian(p) ? "[Admin → te]" : "[Admin → you]", NamedTextColor.GOLD, TextDecoration.BOLD))
+                .append(Component.text(" " + text, NamedTextColor.LIGHT_PURPLE, TextDecoration.ITALIC))
+                .build();
+    }
+
+    // ---- a sleeping world waking up (boss bar while waiting, a chat line at the end)
+
+    /** Boss bar text. estimate null = no measure yet: elapsed seconds and moving dots. */
+    static Component waking(Player p, String world, long elapsed, Long estimate) {
+        boolean it = italian(p);
+        String head = it ? "Sto svegliando " : "Waking up ";
+        String tail;
+        if (estimate == null) {
+            tail = " " + elapsed + " s " + ".".repeat((int) (elapsed % 3) + 1);
+        } else if (elapsed <= estimate) {
+            tail = " " + elapsed + " s / " + (it ? "circa " : "about ") + estimate + " s";
+        } else {
+            tail = " " + elapsed + " s, " + (it ? "quasi pronto" : "almost there") + " " + ".".repeat((int) (elapsed % 3) + 1);
+        }
+        return Component.text()
+                .append(Component.text(head, NamedTextColor.YELLOW))
+                .append(Component.text(world, NamedTextColor.WHITE, TextDecoration.BOLD))
+                .append(Component.text(":" + tail, NamedTextColor.YELLOW))
+                .build();
+    }
+
+    static Component wakeReady(Player p, String world, long seconds) {
+        return MM.deserialize(italian(p) ? "<green><b><w></b> e' sveglio</green> <gray>(<s> s)</gray>"
+                        : "<green><b><w></b> is awake</green> <gray>(<s> s)</gray>",
+                Placeholder.unparsed("w", world), Placeholder.unparsed("s", Long.toString(seconds)));
+    }
+
+    /** Awake but the player was not moved in (AutoStopper gave up on the connection). */
+    static Component wakeReadyNotMoved(Player p, String world) {
+        return MM.deserialize(italian(p) ? "<green><b><w></b> e' sveglio:</green> <yellow>scrivi <aqua>/server <w></aqua> per entrare.</yellow>"
+                        : "<green><b><w></b> is awake:</green> <yellow>type <aqua>/server <w></aqua> to go in.</yellow>",
+                Placeholder.unparsed("w", world));
+    }
+
+    static Component wakeFailed(Player p, String world) {
+        return MM.deserialize(italian(p) ? "<red><b><w></b> non si e' svegliato.</red> <yellow>Riprova tra un minuto con "
+                        + "<aqua>/server <w></aqua>; se succede ancora, avvisa l'admin.</yellow>"
+                        : "<red><b><w></b> did not wake up.</red> <yellow>Try again in a minute with <aqua>/server <w></aqua>; "
+                        + "if it happens again, tell the admin.</yellow>",
+                Placeholder.unparsed("w", world));
+    }
+
+    static Component wakeTooLong(Player p, String world) {
+        return MM.deserialize(italian(p) ? "<red><b><w></b> ci mette troppo a svegliarsi.</red> <yellow>Riprova tra qualche "
+                        + "minuto con <aqua>/server <w></aqua>.</yellow>"
+                        : "<red><b><w></b> is taking too long to wake up.</red> <yellow>Try again in a few minutes with "
+                        + "<aqua>/server <w></aqua>.</yellow>",
+                Placeholder.unparsed("w", world));
+    }
+
     Component kicked(Player p, String reason) {
         if (reason == null || reason.isBlank()) {
             return text(p, "<yellow>You were disconnected by an administrator.</yellow>",
