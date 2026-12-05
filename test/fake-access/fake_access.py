@@ -37,6 +37,7 @@ taken = {}         # id -> time handed out
 results = {}       # id -> {result, message}
 refused = []
 status = {}
+codes = {}          # Bedrock code -> token (POST /api/plugin/link-codes)
 down_until = 0.0
 
 
@@ -136,7 +137,8 @@ class H(BaseHTTPRequestHandler):
                     out.append(c)
                 return self.reply(200, {"commands": out[:50]})
             if u.path == "/test/dump":
-                return self.reply(200, {"refused": refused, "status": status, "results": results, "version": version})
+                return self.reply(200, {"refused": refused, "status": status, "results": results, "version": version,
+                                       "codes": sorted(codes)})
         self.reply(404, {"error": 404})
 
     def do_POST(self):
@@ -155,6 +157,12 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/plugin/status":
                 status.clear()
                 status.update(b)
+                return self.reply(200, {"ok": True})
+            if u.path == "/api/plugin/link-codes":
+                if b.get("drop"):
+                    codes.pop(b.get("code"), None)
+                else:
+                    codes[b.get("code")] = b.get("token")
                 return self.reply(200, {"ok": True})
             if u.path == "/api/plugin/refused":
                 refused.extend(b.get("attempts", []))

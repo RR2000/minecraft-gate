@@ -13,21 +13,31 @@ final class Session {
     final String ipKey;
     final String net;
     final boolean premium;
+    /** from Bedrock (Geyser + Floodgate): premium for the app (Xbox proved the identity), a code instead of a link */
+    final boolean bedrock;
     /** when LibreLogin saw the name (PreLogin): rows it creates from then on belong to this connection */
     final Instant seenAt;
     final Instant joinedAt;
     volatile boolean pending;
     volatile String link;
+    /** the short code of a Bedrock player, once the app has it (else the link is shown) */
+    volatile String code;
     volatile ScheduledTask kick;
     volatile ScheduledTask reminder;
 
     Session(UUID uuid, String name, String ip, String ipKey, String net, boolean premium, Instant seenAt, boolean pending) {
+        this(uuid, name, ip, ipKey, net, premium, false, seenAt, pending);
+    }
+
+    Session(UUID uuid, String name, String ip, String ipKey, String net, boolean premium, boolean bedrock, Instant seenAt,
+            boolean pending) {
         this.uuid = uuid;
         this.name = name;
         this.ip = ip;
         this.ipKey = ipKey;
         this.net = net;
         this.premium = premium;
+        this.bedrock = bedrock;
         this.seenAt = seenAt;
         this.joinedAt = Instant.now();
         this.pending = pending;

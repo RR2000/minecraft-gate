@@ -39,7 +39,8 @@ import java.util.regex.Pattern;
  * Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
  */
 final class AdminCommands {
-    private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{3,16}");
+    /** Java names, and Bedrock ones from Floodgate (".Gamertag", 16 characters in all). */
+    private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{3,16}|\\.[A-Za-z0-9_]{1,15}");
     private static final Gson GSON = new Gson();
     /** A message or a console command older than this is not run any more (the plugin was down meanwhile). */
     static final Duration FRESH = Duration.ofMinutes(2);

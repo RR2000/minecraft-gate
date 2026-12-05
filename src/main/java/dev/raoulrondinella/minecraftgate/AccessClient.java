@@ -94,6 +94,11 @@ public final class AccessClient {
         send("POST", "/console", body);
     }
 
+    /** The short code of a Bedrock player (POST /link-codes): {"code", "token"} to keep it, {"code", "drop": true}. */
+    public void linkCode(JsonObject body) throws IOException {
+        send("POST", "/link-codes", body);
+    }
+
     public void refused(JsonObject body) throws IOException {
         send("POST", "/refused", body);
     }

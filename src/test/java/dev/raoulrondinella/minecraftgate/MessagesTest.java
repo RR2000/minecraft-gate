@@ -56,6 +56,15 @@ class MessagesTest {
     }
 
     @Test
+    void bedrockGetsACodeToType() {
+        String en = plain(DEV.code(player(Locale.ENGLISH), "K7M2-QX4P", 4, false));
+        assertTrue(en.contains("minecraft-dev.raoulrondinella.dev/code") && en.contains("K7M2-QX4P"), en);
+        assertTrue(en.contains("once, for 10 minutes") && en.contains("4 more min"), en);
+        String it = plain(DEV.code(player(Locale.ITALY), "K7M2-QX4P", 2, true));
+        assertTrue(it.contains("scrivi questo codice") && it.contains("rivendicalo col codice"), it);
+    }
+
+    @Test
     void reservedNames() {
         Player en = player(Locale.ENGLISH);
         String link = plain(DEV.link(en, "https://minecraft-dev.raoulrondinella.dev/c/x", 5, true));
