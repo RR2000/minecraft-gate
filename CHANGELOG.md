@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 (not released)
+
+- `say` to `world` also takes the lobby (`MC_GATE_LOBBY_SERVER`): the console of minecraft-access offers it.
+
 ## 1.2.0
 
 Needs minecraft-access with the console (`POST /api/plugin/console`, command kinds `say` and `console`).
