@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.3.0 (not released)
+## 1.3.0
+
+Tested on the develop bench as 1.3.0-rc.1 (https://github.com/RR2000/ferraglia/actions/runs/47461872500), with Geyser
+and Floodgate on the proxy. Without Floodgate (prod today) the Bedrock paths stay inert.
 
 - Waking up: a wake is measured until the first waiting player is moved into the world, not until the world first
   answers the ping (about 20 s earlier on the bench): the estimate is what players wait. Wakes where nobody got in
