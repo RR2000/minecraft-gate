@@ -50,7 +50,8 @@ host of `MC_GATE_SITE_URL`.
 ## How a player gets in
 
 ```
-client -- Velocity -- PreLogin (minecraft-gate, before everyone else)
+client -- Velocity -- PreLogin (minecraft-gate, after Floodgate, before LibreLogin)
+                        |  Bedrock (Floodgate's "force offline"): nothing here, the name is still the bare gamertag
                         |  burst from the same address?                 -> out, "Too many attempts"
                         |  GET /names?after=<last version> (or the local copy)
                         |  suspended, or reserved with another spelling -> out
@@ -78,6 +79,19 @@ With `auto-register=true` LibreLogin asks Mojang about every name it has no row 
 name, it registers the name as premium and the offline player is asked for the original account and never reaches
 the waiting room. With the row already there LibreLogin never asks. A row LibreLogin had made premium for such a name
 becomes offline (the app decides the type); premium names are left to LibreLogin and Mojang.
+
+### Bedrock (Geyser + Floodgate)
+
+With Floodgate on the proxy (Geyser on UDP 19132, `auth-type: floodgate`, Floodgate's `username-prefix: "."`,
+global linking off), Bedrock players arrive as `.Gamertag` (16 characters in all, spaces as `_`) with Floodgate's
+UUID (upper 64 bits zero). For the gate they are premium names: Xbox proved who they are, LibreLogin lets them in
+without a password and without a row of its own. The app must know them as premium (it treats every `.` name so).
+At PreLogin a Bedrock join still has the bare gamertag, which can be the spelling of a Java name: the gate does
+nothing for it there.
+
+Bedrock players cannot click links: the waiting room shows a code of 8 characters without look-alikes (`K7M2-QX4P`)
+to type on `<site>/code`, which opens the same page as the link. The app keeps it 10 minutes at most, once, and
+drops it when the player leaves or gets in. Until the app has the code, the link is shown as text.
 
 ## Installation
 
@@ -204,6 +218,10 @@ is authoritative. How the plugin uses it:
   "name", "text", "level"}]}`, at most 500 lines. `source` = `proxy` or a Velocity server; `kind` `log` (container
   log line, `name` empty), `chat`, `join`, `leave`, `switch`. Kept in memory while the app does not answer (at most
   5000 lines, then a "lines lost" note).
+
+- **`POST /link-codes`** for Bedrock players in the waiting room: `{"code", "token"}` (8 characters of
+  `23456789ABCDEFGHJKMNPQRSTVWXYZ`, the token of their link) when they arrive, `{"code", "drop": true}` when they
+  leave or get in.
 
 ### The game link (`/c/<token>`)
 

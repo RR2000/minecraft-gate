@@ -2,7 +2,19 @@
 
 ## 1.3.0 (not released)
 
+- Waking up: a wake is measured until the first waiting player is moved into the world, not until the world first
+  answers the ping (about 20 s earlier on the bench): the estimate is what players wait. Wakes where nobody got in
+  are not measured.
 - `say` to `world` also takes the lobby (`MC_GATE_LOBBY_SERVER`): the console of minecraft-access offers it.
+- **Bedrock** (Geyser + Floodgate on the proxy, Floodgate's `username-prefix` "."; nothing changes without
+  Floodgate). A Bedrock player is a Floodgate UUID (upper 64 bits zero) with a name starting with ".": premium for the
+  app (Xbox proved the identity), never a LibreLogin row (LibreLogin lets Floodgate players in by itself). PreLogin now
+  runs after Floodgate (priority `Short.MAX_VALUE / 4`) and skips Bedrock joins, which there still have the bare
+  gamertag: the offline LibreLogin row of a Java name with the same spelling is never touched. In the waiting room a
+  Bedrock player, who cannot click links, gets a code of 8 characters without look-alikes (K7M2-QX4P) to type on
+  `<site>/code`: sent to the app (`POST /api/plugin/link-codes` `{"code", "token"}`), dropped (`{"code", "drop":
+  true}`) when the player leaves or gets in; while the app does not have it, the link is shown as before. Panel
+  commands (say, kick, operator) take Bedrock names. Needs minecraft-access with `/code`.
 
 ## 1.2.0
 

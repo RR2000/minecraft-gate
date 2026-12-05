@@ -1,5 +1,6 @@
 package dev.raoulrondinella.minecraftgate;
 
+import com.google.gson.JsonObject;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.ResultedEvent;
 import com.velocitypowered.api.event.Subscribe;
@@ -39,9 +40,15 @@ import java.util.regex.Pattern;
  * signed link, without commands or worlds, and is sent away after a few minutes. The same sync runs every few
  * seconds: approvals (move to the lobby or /login), suspensions, passwords, operator flags.
  *
- * Order with the other plugins (priority Short.MAX_VALUE, above PostOrder.FIRST): PreLogin runs before LibreLogin
- * (LAST, which skips denied logins); ServerPreConnect runs before AutoStopper (NORMAL, which only looks at the server
- * in the result: the waiting room or no server means nothing to wake up).
+ * Order with the other plugins (priority Short.MAX_VALUE, above PostOrder.FIRST): ServerPreConnect runs before
+ * AutoStopper (NORMAL, which only looks at the server in the result: the waiting room or no server means nothing to
+ * wake up). PreLogin runs after Floodgate (EARLY, which marks Bedrock joins "force offline mode") and before
+ * LibreLogin (LAST, which skips denied logins).
+ *
+ * Bedrock (Geyser + Floodgate on the proxy): at PreLogin a Bedrock join still has the bare gamertag, which may be the
+ * spelling of a Java name: nothing is looked up or written for it. From Login on it has Floodgate's name (".Gamertag")
+ * and UUID; the app keeps such names as premium (Xbox proved the identity), LibreLogin lets them in without a
+ * password, and the waiting room shows a short code to type on the site instead of a link.
  */
 final class Gate {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -67,6 +74,7 @@ final class Gate {
     private final Object syncLock = new Object();
     private volatile BiConsumer<String, Boolean> operatorHandler = (n, v) -> { };
     private volatile boolean appDown;
+    private final boolean floodgate;
     private volatile Instant lastAppWarning = Instant.EPOCH;
 
     Gate(Object plugin, ProxyServer server, Logger log, GateConfig cfg, AccessClient client, WhitelistCache cache,
@@ -82,6 +90,10 @@ final class Gate {
         this.messages = new Messages(cfg.siteUrl());
         this.tokens = new LinkTokens(cfg.linkKey(), cfg.linkTtl(), Clock.systemUTC());
         this.limits = new Limits(cfg.limits(), Clock.systemUTC());
+        this.floodgate = server.getPluginManager().isLoaded("floodgate");
+        if (floodgate) {
+            log.info("Floodgate found: Bedrock players get a code in the waiting room");
+        }
     }
 
     Messages messages() {
@@ -112,7 +124,10 @@ final class Gate {
 
     // ---------------------------------------------------------------- joining
 
-    @Subscribe(priority = Short.MAX_VALUE)
+    /** After Floodgate (EARLY = Short.MAX_VALUE / 2), before LibreLogin (LAST). */
+    static final short PRE_LOGIN_PRIORITY = Short.MAX_VALUE / 4;
+
+    @Subscribe(priority = PRE_LOGIN_PRIORITY)
     public EventTask onPreLogin(PreLoginEvent e) {
         if (!e.getResult().isAllowed()) {
             return null;
@@ -134,6 +149,9 @@ final class Gate {
                 return null;
             }
             default -> { }
+        }
+        if (floodgate && e.getResult().isForceOfflineMode()) {
+            return null; // Bedrock: the bare gamertag, not the name it will play with (see the class comment)
         }
         if (!NAME.matcher(name).matches()) {
             return null; // LibreLogin rejects invalid names with its own message
@@ -178,11 +196,13 @@ final class Gate {
         String ip = addr.getHostAddress();
         String ipKey = Net.limitKey(addr);
         String net = Net.reduced(addr);
-        boolean premium = p.isOnlineMode();
+        boolean bedrock = LinkCodes.bedrock(floodgate, p.getUniqueId(), p.getUsername());
+        boolean premium = p.isOnlineMode() || bedrock;
         WhitelistCache.Entry en = cache.get(p.getUsername());
         switch (admission(en, p.getUsername(), premium)) {
             case PLAY -> {
-                sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), false));
+                sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, bedrock,
+                        l.at(), false));
                 return;
             }
             case WRONG_TYPE -> {
@@ -216,10 +236,13 @@ final class Gate {
             cleanupLater(p.getUsername(), l.at());
             return;
         }
-        Session s = new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, l.at(), true);
+        Session s = new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, bedrock, l.at(), true);
         s.link = cfg.linkBase() + tokens.issue(p.getUsername(), premium);
         sessions.put(p.getUniqueId(), s);
-        log.info("new player waiting from {} ({}{}){}", net, premium ? "premium" : "offline",
+        if (bedrock) {
+            sendCode(s);
+        }
+        log.info("new player waiting from {} ({}{}){}", net, bedrock ? "bedrock" : premium ? "premium" : "offline",
                 en == null ? "" : ", " + en.status(), l.fromCache() ? ", app down" : "");
     }
 
@@ -298,8 +321,54 @@ final class Gate {
 
     /** In the waiting room: the link to click, or "request sent, wait here" once the request exists. */
     private Component waitingMessage(Player p, Session s) {
-        return requested(s.name) ? messages.requestSent(p, minutesLeft(s))
-                : messages.link(p, s.link, minutesLeft(s), Api.RESERVED.equals(cache.status(s.name)));
+        if (requested(s.name)) {
+            return messages.requestSent(p, minutesLeft(s));
+        }
+        boolean reserved = Api.RESERVED.equals(cache.status(s.name));
+        String code = s.code;
+        return code != null ? messages.code(p, LinkCodes.shown(code), minutesLeft(s), reserved)
+                : messages.link(p, s.link, minutesLeft(s), reserved);
+    }
+
+    /** The code of a Bedrock player goes to the app first; until it is there (or if the app is down) the link shows. */
+    private void sendCode(Session s) {
+        String code = LinkCodes.generate();
+        String token = s.link.substring(cfg.linkBase().length());
+        server.getScheduler().buildTask(plugin, () -> {
+            JsonObject body = new JsonObject();
+            body.addProperty("code", code);
+            body.addProperty("token", token);
+            try {
+                client.linkCode(body);
+                if (s.pending && sessions.get(s.uuid) == s) {
+                    s.code = code;
+                } else {
+                    dropCode(code);
+                }
+            } catch (IOException ex) {
+                log.warn("Bedrock code not sent to the app ({}): the link is shown instead", ex.getMessage());
+            }
+        }).schedule();
+    }
+
+    /** The code is forgotten as soon as its waiting player leaves or gets in. */
+    private void dropCode(Session s) {
+        String code = s.code;
+        s.code = null;
+        if (code != null) {
+            server.getScheduler().buildTask(plugin, () -> dropCode(code)).schedule();
+        }
+    }
+
+    private void dropCode(String code) {
+        JsonObject body = new JsonObject();
+        body.addProperty("code", code);
+        body.addProperty("drop", true);
+        try {
+            client.linkCode(body);
+        } catch (IOException ex) {
+            log.warn("Bedrock code not dropped ({}): it expires by itself", ex.getMessage());
+        }
     }
 
     private long minutesLeft(Session s) {
@@ -368,6 +437,7 @@ final class Gate {
             return;
         }
         s.cancelTasks();
+        dropCode(s);
         if (s.pending) {
             limits.leavePending(s.ipKey);
             cleanupLater(s.name, s.seenAt);
@@ -514,6 +584,7 @@ final class Gate {
             return;
         }
         s.pending = false;
+        dropCode(s);
         s.cancelTasks();
         limits.leavePending(s.ipKey);
         log.info("a waiting player was approved ({})", s.premium ? "premium" : "offline");

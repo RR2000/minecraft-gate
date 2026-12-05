@@ -70,6 +70,31 @@ final class Messages {
                 Placeholder.unparsed("min", Long.toString(minutesLeft)));
     }
 
+    /**
+     * The waiting room of a Bedrock player: links cannot be clicked there, so a code to type on the site, which opens
+     * the same page as the link. Spelled out large and without look-alike characters.
+     */
+    Component code(Player p, String code, long minutesLeft, boolean reserved) {
+        String en = """
+                <first>
+                <gray>On your phone or computer open</gray> <aqua><site>/code</aqua> <gray>and type this code:</gray>
+                <white><b><code></b></white>
+                <gray>It works once, for 10 minutes. You can wait here for <white><min></white> more min: if the request                 is approved I will move you. You can also leave and come back once approved.</gray>""";
+        String it = """
+                <first>
+                <gray>Dal telefono o dal computer apri</gray> <aqua><site>/code</aqua> <gray>e scrivi questo codice:</gray>
+                <white><b><code></b></white>
+                <gray>Vale una volta sola, per 10 minuti. Puoi restare qui ancora <white><min></white> min: se la                 richiesta viene approvata ti sposto io. Puoi anche uscire e rientrare dopo l'approvazione.</gray>""";
+        String first = italian(p)
+                ? reserved ? "<yellow>Questo nome e' riservato a un giocatore di ferraglia: se e' il tuo, rivendicalo col codice.</yellow>"
+                        : "<yellow>Il tuo nome non e' ancora attivo su ferraglia.</yellow>"
+                : reserved ? "<yellow>This name is reserved for a ferraglia player: if it is yours, claim it with the code.</yellow>"
+                        : "<yellow>Your name is not active on ferraglia yet.</yellow>";
+        return MM.deserialize(italian(p) ? it : en, Placeholder.parsed("first", first),
+                Placeholder.unparsed("site", site), Placeholder.unparsed("code", code),
+                Placeholder.unparsed("min", Long.toString(minutesLeft)));
+    }
+
     /** The request was sent from the link: nothing more to click, wait here (or come back once approved). */
     Component requestSent(Player p, long minutesLeft) {
         String en = "<green><b>Request sent, waiting for approval.</b></green>\n<gray>Stay here: as soon as it is "
