@@ -89,6 +89,11 @@ public final class AccessClient {
         send("POST", "/status", body);
     }
 
+    /** Console lines (POST /console): {"lines": [...]}, at most 500. */
+    public void console(JsonObject body) throws IOException {
+        send("POST", "/console", body);
+    }
+
     public void refused(JsonObject body) throws IOException {
         send("POST", "/refused", body);
     }

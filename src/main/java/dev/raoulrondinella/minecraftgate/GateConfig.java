@@ -25,6 +25,7 @@ public record GateConfig(
         List<String> worlds,
         String dockerEndpoint, String containerPrefix, String backupContainer, Duration backupTimeout,
         int rconPort,
+        Duration logsEvery, String proxyContainer, String loginServer,
         String pluginToken, String linkKey, String rconPassword) {
 
     /** Variables and defaults, in order: the same table as the README. */
@@ -54,6 +55,9 @@ public record GateConfig(
         DEFAULTS.put("MC_GATE_BACKUP_CONTAINER", "minecraft-backup");
         DEFAULTS.put("MC_GATE_BACKUP_TIMEOUT_MINUTES", "60");
         DEFAULTS.put("MC_GATE_RCON_PORT", "25575");
+        DEFAULTS.put("MC_GATE_LOGS_SECONDS", "2");
+        DEFAULTS.put("MC_GATE_PROXY_CONTAINER", "minecraft-proxy");
+        DEFAULTS.put("MC_GATE_LOGIN_SERVER", "login");
     }
 
     public static GateConfig from(Function<String, String> env) throws IOException {
@@ -95,6 +99,9 @@ public record GateConfig(
                 get.apply("MC_GATE_BACKUP_CONTAINER"),
                 Duration.ofMinutes(num.apply("MC_GATE_BACKUP_TIMEOUT_MINUTES")),
                 num.apply("MC_GATE_RCON_PORT").intValue(),
+                Duration.ofSeconds(num.apply("MC_GATE_LOGS_SECONDS")),
+                get.apply("MC_GATE_PROXY_CONTAINER"),
+                get.apply("MC_GATE_LOGIN_SERVER"),
                 secret(env, "MC_PLUGIN_TOKEN"),
                 secret(env, "MC_LINK_KEY"),
                 secret(env, "MC_RCON_PASSWORD"));

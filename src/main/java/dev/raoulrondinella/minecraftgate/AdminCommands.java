@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
+import net.kyori.adventure.text.Component;
 import dev.raoulrondinella.minecraftgate.runtime.ContainerRuntime;
 import dev.raoulrondinella.minecraftgate.runtime.Rcon;
 import org.slf4j.Logger;
@@ -15,6 +16,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,13 +34,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * Panel commands from the app's queue (GET /commands: lobby, kick, wake, sleep, backup), one at a time on a separate
+ * Panel commands from the app's queue (GET /commands: lobby, kick, wake, sleep, backup, say, console), one at a time on a separate
  * thread, result sent with POST /commands/{id}. Operator flags come with the names and are applied here too.
  * Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
  */
 final class AdminCommands {
     private static final Pattern PLAYER = Pattern.compile("[A-Za-z0-9_]{3,16}");
     private static final Gson GSON = new Gson();
+    /** A message or a console command older than this is not run any more (the plugin was down meanwhile). */
+    static final Duration FRESH = Duration.ofMinutes(2);
+    /** Console commands refused here too (the app refuses them first): the panel and the plugin own them. */
+    static final Set<String> DENIED = Set.of("stop", "restart", "reload", "rl", "op", "deop", "whitelist", "save-off",
+            "save-on", "ban-ip", "pardon-ip");
+    private static final Pattern CONTROL = Pattern.compile("[\\p{Cntrl}§]");
+    private static final Pattern COLOUR = Pattern.compile("§.");
+    private static final Pattern SPACES = Pattern.compile("\\s+");
 
     record Outcome(boolean ok, String message) {}
 
@@ -147,8 +160,97 @@ final class AdminCommands {
                 yield new Outcome(true, w + " stopped");
             }
             case "backup" -> backup(world(str(args, "world")));
+            case "say" -> {
+                checkFresh(c);
+                yield say(args);
+            }
+            case "console" -> {
+                checkFresh(c);
+                yield console(world(str(args, "world")), str(args, "command"));
+            }
             default -> throw new IOException("unknown command");
         };
+    }
+
+    private static void checkFresh(Api.Command c) throws IOException {
+        Instant at;
+        try {
+            at = OffsetDateTime.parse(c.created_at()).toInstant();
+        } catch (RuntimeException e) {
+            throw new IOException("no creation time");
+        }
+        if (at.isBefore(Instant.now().minus(FRESH))) {
+            throw new IOException("expired: older than 2 minutes, not run");
+        }
+    }
+
+    /** Plain text, one line, at most 256 characters: no colour codes, no control characters. */
+    static String plain(String s, int max) {
+        String t = s == null ? "" : SPACES.matcher(CONTROL.matcher(COLOUR.matcher(s).replaceAll("")).replaceAll(" ")).replaceAll(" ").trim();
+        return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    private Outcome say(JsonObject args) throws IOException {
+        String text = plain(str(args, "text"), 256);
+        if (text.isEmpty()) {
+            throw new IOException("empty message");
+        }
+        String target = str(args, "target");
+        if ("player".equals(target)) {
+            String name = player(str(args, "name"));
+            Optional<Player> p = server.getPlayer(name);
+            if (p.isEmpty()) {
+                return new Outcome(false, name + " is not online: not delivered");
+            }
+            p.get().sendMessage(Messages.adminPrivate(p.get(), text));
+            return new Outcome(true, "delivered to " + name);
+        }
+        Collection<Player> to;
+        if ("world".equals(target)) {
+            String w = world(str(args, "world"));
+            to = server.getServer(w).map(RegisteredServer::getPlayersConnected).orElse(List.of());
+        } else if ("all".equals(target)) {
+            to = server.getAllPlayers();
+        } else {
+            throw new IOException("unknown target");
+        }
+        Component msg = Messages.adminBroadcast(text);
+        to.forEach(p -> p.sendMessage(msg));
+        return new Outcome(true, to.size() == 1 ? "delivered to 1 player" : "delivered to " + to.size() + " players");
+    }
+
+    /** The refused word of a command, or null: its first word and every word after "run" (execute ... run stop). */
+    static String deniedWord(String cmd) {
+        String[] words = cmd.trim().split("\\s+");
+        for (int i = 0; i < words.length; i++) {
+            if (i == 0 || words[i - 1].equalsIgnoreCase("run")) {
+                String w = words[i].substring(words[i].lastIndexOf(':') + 1).toLowerCase(java.util.Locale.ROOT);
+                if (DENIED.contains(w)) {
+                    return w;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A console command on a running world, through RCON; the answer goes back to the panel. */
+    private Outcome console(String world, String command) throws IOException {
+        String cmd = plain(command, 200);
+        if (cmd.startsWith("/")) {
+            cmd = cmd.substring(1).trim();
+        }
+        if (cmd.isEmpty()) {
+            throw new IOException("empty command");
+        }
+        String word = deniedWord(cmd);
+        if (word != null) {
+            throw new IOException("\"" + word + "\" is not allowed from the console");
+        }
+        if (runtime.state(world) != ContainerRuntime.State.RUNNING) {
+            return new Outcome(false, world + " is asleep: wake it up first");
+        }
+        String out = plain(COLOUR.matcher(rcon(world, cmd)).replaceAll(""), 500);
+        return new Outcome(true, out.isEmpty() ? "done (no output)" : out);
     }
 
     private String world(String w) throws IOException {

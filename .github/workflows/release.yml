@@ -1,6 +1,7 @@
 name: release
 
 # A vX.Y.Z tag = a release with the fixed-version jar (minecraft-gate-X.Y.Z.jar) and its SHA256.
+# A vX.Y.Z-rc.N tag (pushed from a branch, for the develop bench before the merge) = a pre-release.
 on:
   push:
     tags: ["v*.*.*"]
@@ -32,5 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" --title "minecraft-gate $v" --notes-file CHANGELOG.md \
+          pre=""
+          case "$v" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "minecraft-gate $v" --notes-file CHANGELOG.md $pre \
             "build/libs/minecraft-gate-$v.jar" "build/libs/minecraft-gate-$v.jar.sha256"

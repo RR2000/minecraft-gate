@@ -29,7 +29,7 @@ public final class Api {
     /** GET /names?after=v: names changed after v; more = ask again at once. */
     public record Names(long version, boolean more, List<Name> names) {}
 
-    /** A panel command: lobby, kick, wake, sleep, backup. */
+    /** A panel command: lobby, kick, wake, sleep, backup, say, console. */
     public record Command(long id, String kind, JsonObject args, String created_at) {}
 
     public record Commands(List<Command> commands) {}

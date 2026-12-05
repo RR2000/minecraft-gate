@@ -12,6 +12,9 @@ import dev.raoulrondinella.minecraftgate.runtime.DockerHttp;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.time.Instant;
+import java.util.Set;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +29,8 @@ public final class GatePlugin {
     private final Path dataDir;
     private Gate gate;
     private AdminCommands commands;
+    private WakeProgress wake;
+    private LogTail tail;
     private volatile boolean closed;
 
     @Inject
@@ -68,9 +73,9 @@ public final class GatePlugin {
             return;
         }
         AccessClient client = new AccessClient(cfg.appUrl(), cfg.pluginToken(), cfg.appTimeout());
-        ContainerRuntime runtime = cfg.dockerEndpoint() == null || cfg.dockerEndpoint().isBlank()
-                ? ContainerRuntime.OFF
-                : new ContainerRuntime(new DockerHttp(cfg.dockerEndpoint(), cfg.containerPrefix()));
+        boolean dockerOn = cfg.dockerEndpoint() != null && !cfg.dockerEndpoint().isBlank();
+        DockerHttp docker = dockerOn ? new DockerHttp(cfg.dockerEndpoint(), cfg.containerPrefix()) : null;
+        ContainerRuntime runtime = dockerOn ? new ContainerRuntime(docker) : ContainerRuntime.OFF;
         SecurityEvents events = new SecurityEvents();
         gate = new Gate(this, server, log, cfg, client, cache, ll, events);
         ll.onWrongPassword(gate::onWrongPassword);
@@ -78,6 +83,26 @@ public final class GatePlugin {
         gate.onOperatorChange(commands::setOperator);
         WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
         server.getEventManager().register(this, gate);
+        // console of the panel: chat (only past the gate and the login), joins, leaves, moves, container logs
+        Set<String> limbos = Set.of(cfg.waitServer(), cfg.loginServer());
+        ConsoleFeed feed = new ConsoleFeed(log, ConsoleFeed::safeSource, p -> gate.mayPlay(p)
+                && p.getCurrentServer().map(c -> !limbos.contains(c.getServerInfo().getName())).orElse(false));
+        server.getEventManager().register(this, feed);
+        if (docker != null && !cfg.logsEvery().isZero()) {
+            tail = new LogTail(docker, log, feed, cfg, dataDir,
+                    Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime()));
+        }
+        long feedEvery = cfg.logsEvery().isZero() ? 2000 : cfg.logsEvery().toMillis();
+        server.getScheduler().buildTask(this, () -> {
+            if (tail != null) {
+                tail.pollOnce();
+            }
+            feed.flush(client);
+        }).delay(3, TimeUnit.SECONDS).repeat(feedEvery, TimeUnit.MILLISECONDS).schedule();
+        // a sleeping world waking up: progress for the players who wait for it
+        wake = new WakeProgress(this, server, log, cfg, runtime, gate::mayPlay, dataDir);
+        server.getEventManager().register(this, wake);
+        wake.start();
         server.getScheduler().buildTask(this, gate::roundOnce)
                 .delay(1, TimeUnit.SECONDS).repeat(cfg.syncEvery().toMillis(), TimeUnit.MILLISECONDS).schedule();
         server.getScheduler().buildTask(this, commands::pollOnce)
@@ -104,6 +129,12 @@ public final class GatePlugin {
     public void onShutdown(ProxyShutdownEvent e) {
         if (commands != null) {
             commands.shutdown();
+        }
+        if (wake != null) {
+            wake.shutdown();
+        }
+        if (tail != null) {
+            tail.save();
         }
         if (gate != null) {
             gate.shutdown();

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+
+Needs minecraft-access with the console (`POST /api/plugin/console`, command kinds `say` and `console`).
+- **Console** of the panel: chat, joins, leaves and moves between servers (from Velocity's events, after the other
+  plugins: a denied chat is not reported; never from the waiting room or the login limbo; never commands) and the
+  container logs of the proxy and the worlds (`GET /containers/minecraft-.../logs` through the socket-proxy, a cursor
+  per container in `logs-cursor.json`) go to the app every `MC_GATE_LOGS_SECONDS` (2). Kept in memory while the app
+  does not answer (5000 lines at most). The socket-proxy must allow `GET .../logs` (README, step 4), else only the
+  events reach the console.
+- New command kinds: `say` (admin message to everyone, one world or one online player, `[Admin]` in gold, plain
+  text, 256 characters) and `console` (a command on a running world through RCON, the answer as the result;
+  stop/restart/reload/op/deop/whitelist/save-off/save-on/ban-ip/pardon-ip refused). Both refused when older than
+  2 minutes.
+- **Waking up**: a player waiting for a sleeping world sees a boss bar, refreshed every second, with the seconds so
+  far and the estimate from the last measured wakes (`wake-times.json`; moving dots without a measure), then a chat
+  line: ready, ready but not moved in (type /server), did not wake up, or taking too long. English and Italian.
+- New variables `MC_GATE_LOGS_SECONDS`, `MC_GATE_PROXY_CONTAINER`, `MC_GATE_LOGIN_SERVER`.
+
 ## 1.1.3
 
 - Offline names of the app (reserved as offline, requested from an offline client, active offline) get their offline

@@ -100,6 +100,12 @@ final class Gate {
         return sessions.values().stream().filter(s -> s.name.equalsIgnoreCase(name)).findFirst();
     }
 
+    /** Past the gate: an active name, not in the waiting room. */
+    boolean mayPlay(Player p) {
+        Session s = sessions.get(p.getUniqueId());
+        return s != null && !s.pending;
+    }
+
     Collection<Session> sessions() {
         return sessions.values();
     }
