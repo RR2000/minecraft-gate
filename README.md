@@ -32,7 +32,7 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
   right one.
 - Proxy, world and player status to the app every 30 seconds, without waking anything up.
 - Panel commands from the app's queue: lobby, kick, wake, sleep, backup now, admin messages (`say`: everyone, one
-  world or one player, shown as `[Admin]` in gold, always plain text) and console commands on a running world
+  world, the lobby or one player, shown as `[Admin]` in gold, always plain text) and console commands on a running world
   (`console`, through RCON; `stop`, `op`, `whitelist`, `save-off`... refused); operator on/off from the names.
 - The panel's **console**: chat, joins, leaves and moves (Velocity events, only for players past the login: never
   the waiting room or the login limbo, never commands) and the container logs of the proxy and the worlds (read
@@ -186,7 +186,7 @@ is authoritative. How the plugin uses it:
   `{"result": "done"|"failed", "message": "..."}` (500 characters at most). Kinds: `lobby` (name approved: sync and
   promote), `kick` (`name`, `reason`), `wake`/`sleep` (`world`, container `minecraft-<world>` through the socket-proxy;
   before sleeping players go back to the lobby), `backup` (`world`: saved through RCON, then the `minecraft-backup`
-  container runs), `say` (`target` `all`|`world`|`player`, `world` or `name`, `text`: plain text, at most 256
+  container runs), `say` (`target` `all`|`world`|`player`, `world` (a world or the lobby) or `name`, `text`: plain text, at most 256
   characters, `[Admin]` prefix; a player not online = failed), `console` (`world`, `command`: through RCON on a
   running world, the answer as message; refused words: stop, restart, reload, rl, op, deop, whitelist, save-off,
   save-on, ban-ip, pardon-ip). `say` and `console` older than 2 minutes are refused (failed, not run).

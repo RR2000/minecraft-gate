@@ -207,7 +207,8 @@ final class AdminCommands {
         }
         Collection<Player> to;
         if ("world".equals(target)) {
-            String w = world(str(args, "world"));
+            String w = str(args, "world");
+            w = cfg.lobbyServer().equals(w) ? w : world(w);     // the lobby too: it is where most players wait
             to = server.getServer(w).map(RegisteredServer::getPlayersConnected).orElse(List.of());
         } else if ("all".equals(target)) {
             to = server.getAllPlayers();
