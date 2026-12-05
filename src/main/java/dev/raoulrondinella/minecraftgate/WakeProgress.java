@@ -32,9 +32,9 @@ import java.util.function.Predicate;
 /**
  * While a sleeping world wakes up (AutoStopper starts it and keeps the player in the lobby until it answers), every
  * player waiting for it sees a boss bar, refreshed every second: the seconds so far and, once a wake has been
- * measured, about how long it takes (the median of the last wakes of that world, or of all worlds). Without a
- * measure the bar moves and the text has moving dots, so it never looks frozen. At the end a chat line: awake (with
- * the seconds), awake but not moved in (type /server), did not wake up, or taking too long.
+ * measured, about how long it takes until a player is moved in (the median of the last wakes of that world, or of
+ * all worlds). Without a measure the bar moves and the text has moving dots, so it never looks frozen. At the end a
+ * chat line: awake (with the seconds), awake but not moved in (type /server), did not wake up, or taking too long.
  *
  * A wait is recognised without AutoStopper's help: 2 seconds after a player asked for a world, if the player is not
  * there yet and the world does not answer a ping, it is waking up. A world that answers is a normal connection.
@@ -188,7 +188,7 @@ final class WakeProgress {
             if (now.equals(w.world)) {
                 long s = Duration.between(w.start, Instant.now()).toSeconds();
                 p.sendMessage(Messages.wakeReady(p, w.world, s));
-                measure(w, w.readyAt != null ? w.readyAt : Instant.now());
+                measure(w, Instant.now());     // what the player waited: until moved in, not until the first ping
             }
             endIfEmpty(w);
         }
@@ -248,7 +248,6 @@ final class WakeProgress {
             if (rs.isPresent() && answers(rs.get())) {
                 if (w.readyAt == null) {
                     w.readyAt = now;
-                    measure(w, now);
                 } else if (Duration.between(w.readyAt, now).compareTo(NOT_MOVED) > 0) {
                     end(w, p -> Messages.wakeReadyNotMoved(p, w.world));
                 }

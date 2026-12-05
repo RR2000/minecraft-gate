@@ -2,6 +2,9 @@
 
 ## 1.3.0 (not released)
 
+- Waking up: a wake is measured until the first waiting player is moved into the world, not until the world first
+  answers the ping (about 20 s earlier on the bench): the estimate is what players wait. Wakes where nobody got in
+  are not measured.
 - `say` to `world` also takes the lobby (`MC_GATE_LOBBY_SERVER`): the console of minecraft-access offers it.
 - **Bedrock** (Geyser + Floodgate on the proxy, Floodgate's `username-prefix` "."; nothing changes without
   Floodgate). A Bedrock player is a Floodgate UUID (upper 64 bits zero) with a name starting with ".": premium for the
