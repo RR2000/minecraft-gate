@@ -31,16 +31,18 @@ final class WorldStatus {
     private final ContainerRuntime runtime;
     private final AccessClient client;
     private final Consumer<String> onOnline;
+    private final ViaProtocols via;
     private volatile boolean failing;
 
     WorldStatus(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
-                Consumer<String> onOnline) {
+                Consumer<String> onOnline, ViaProtocols via) {
         this.server = server;
         this.log = log;
         this.cfg = cfg;
         this.runtime = runtime;
         this.client = client;
         this.onOnline = onOnline;
+        this.via = via;
     }
 
     static String version(String text) {
@@ -78,6 +80,7 @@ final class WorldStatus {
                         w.addProperty("version", v);
                     }
                     onOnline.accept(name);
+                    via.seen(name, ping);           // ViaVersion on the proxy: the world's real protocol
                 } else {
                     state = cs == ContainerRuntime.State.RUNNING ? "starting" : "off";
                 }

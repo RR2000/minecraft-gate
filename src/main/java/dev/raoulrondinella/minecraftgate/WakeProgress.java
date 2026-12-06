@@ -9,6 +9,7 @@ import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
+import com.velocitypowered.api.proxy.server.ServerPing;
 import dev.raoulrondinella.minecraftgate.runtime.ContainerRuntime;
 import net.kyori.adventure.bossbar.BossBar;
 import org.slf4j.Logger;
@@ -70,12 +71,14 @@ final class WakeProgress {
     private final ContainerRuntime runtime;
     private final Predicate<Player> mayPlay;
     private final Path timesFile;
+    private final ViaProtocols via;
     private final Map<String, Wake> wakes = new ConcurrentHashMap<>();
     /** world -> last wake durations in seconds, oldest first */
     private final Map<String, List<Long>> times = new LinkedHashMap<>();
 
     WakeProgress(Object plugin, ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime,
-                 Predicate<Player> mayPlay, Path dataDir) {
+                 Predicate<Player> mayPlay, Path dataDir, ViaProtocols via) {
+        this.via = via;
         this.plugin = plugin;
         this.server = server;
         this.log = log;
@@ -273,10 +276,16 @@ final class WakeProgress {
         return p.getCurrentServer().map(c -> c.getServerInfo().getName().equals(world)).orElse(false);
     }
 
-    /** A real world answers the ping (not a Velocity: see WorldStatus). */
-    private static boolean answers(RegisteredServer rs) {
+    /** A real world answers the ping (not a Velocity: see WorldStatus); a world that answers tells ViaVersion its
+     *  protocol (ViaProtocols: nothing without ViaVersion). */
+    private boolean answers(RegisteredServer rs) {
         try {
-            return !rs.ping().get(2, TimeUnit.SECONDS).getVersion().getName().startsWith("Velocity");
+            ServerPing ping = rs.ping().get(2, TimeUnit.SECONDS);
+            if (ping.getVersion().getName().startsWith("Velocity")) {
+                return false;
+            }
+            via.seen(rs.getServerInfo().getName(), ping);
+            return true;
         } catch (Exception e) {
             return false;
         }

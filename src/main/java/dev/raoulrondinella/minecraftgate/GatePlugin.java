@@ -81,7 +81,12 @@ public final class GatePlugin {
         ll.onWrongPassword(gate::onWrongPassword);
         commands = new AdminCommands(server, log, cfg, runtime, client, gate, dataDir);
         gate.onOperatorChange(commands::setOperator);
-        WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
+        // ViaVersion on the proxy (optional): the worlds' protocols into its list when they answer a ping
+        ViaProtocols via = ViaProtocols.find(server, log, cfg.worlds());
+        if (via.on()) {
+            server.getEventManager().register(this, via);
+        }
+        WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline, via);
         server.getEventManager().register(this, gate);
         // console of the panel: chat (only past the gate and the login), joins, leaves, moves, container logs
         Set<String> limbos = Set.of(cfg.waitServer(), cfg.loginServer());
@@ -100,7 +105,7 @@ public final class GatePlugin {
             feed.flush(client);
         }).delay(3, TimeUnit.SECONDS).repeat(feedEvery, TimeUnit.MILLISECONDS).schedule();
         // a sleeping world waking up: progress for the players who wait for it
-        wake = new WakeProgress(this, server, log, cfg, runtime, gate::mayPlay, dataDir);
+        wake = new WakeProgress(this, server, log, cfg, runtime, gate::mayPlay, dataDir, via);
         server.getEventManager().register(this, wake);
         wake.start();
         server.getScheduler().buildTask(this, gate::roundOnce)

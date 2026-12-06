@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **ViaVersion** (optional, nothing changes without it): a world that answers a ping of the gate (waking up, awake,
+  right before a player connects) writes its real protocol into ViaVersion's detected versions, so a proxy with
+  ViaVersion pings off and a fixed list still knows a world that moved to a new version. Only `MC_GATE_WORLDS`, only
+  protocols ViaVersion knows; log: world name and protocol number. API by reflection (signatures checked against
+  ViaVersion 5.12.3); optional dependency `viaversion` in `velocity-plugin.json`.
+
 ## 1.3.0
 
 Tested on the develop bench as 1.3.0-rc.1 (https://github.com/RR2000/ferraglia/actions/runs/47461872500), with Geyser

@@ -93,6 +93,18 @@ Bedrock players cannot click links: the waiting room shows a code of 8 character
 to type on `<site>/code`, which opens the same page as the link. The app keeps it 10 minutes at most, once, and
 drops it when the player leaves or gets in. Until the app has the code, the link is shown as text.
 
+### ViaVersion (optional)
+
+With [ViaVersion](https://github.com/ViaVersion/ViaVersion) on the proxy (ferraglia keeps its periodic pings off and
+a fixed protocol list in its config), a world that answers a ping of the gate writes its real protocol into
+ViaVersion's detected versions (`ProtocolDetectorService.setProtocolVersion`, the call ViaVersion makes after its own
+pings; it comes before the config): while it wakes up (the wake pings), when awake (the status pings) and once more
+right before a player connects to it (`ServerPreConnect`, after AutoStopper, 2 s timeout). Only worlds of
+`MC_GATE_WORLDS`, never an answer from a Velocity, never a protocol ViaVersion does not know. A sleeping world is
+never pinged. Log: `viaversion: <world> protocol <number>` when it changes. Without ViaVersion nothing happens
+(optional dependency, its API reached by reflection: no compile dependency); if its API fails, the gate stops using
+it with one warning and ViaVersion keeps its config.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
