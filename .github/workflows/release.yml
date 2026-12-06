@@ -22,10 +22,15 @@ jobs:
             25
             21
       - uses: gradle/actions/setup-gradle@v4
+      - name: floodgate api (pinned)
+        # the real Floodgate 2.2.5 jar to compile against (the local stand-ins in src/floodgateStubs must match it)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/floodgate.jar"             https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/141/downloads/velocity
+          echo "649835022de37ff09255fc626d4bfe7bc2a3b926d07b0dfaf1f51e12bf37001d  $RUNNER_TEMP/floodgate.jar" | sha256sum -c -
       - name: build
         run: |
           v="${GITHUB_REF_NAME#v}"
-          ./gradlew --no-daemon -PgateVersion="$v" test jar
+          ./gradlew --no-daemon -PgateVersion="$v" -PfloodgateJar="$RUNNER_TEMP/floodgate.jar" test jar
           cd build/libs
           sha256sum "minecraft-gate-$v.jar" > "minecraft-gate-$v.jar.sha256"
       - name: release

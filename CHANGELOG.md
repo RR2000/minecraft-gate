@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.0
+
+Needs minecraft-access with Bedrock links (`bedrock_id` and `linked` in `GET /names`, `bedrock_id` in `/status`).
+Without Floodgate (prod today) nothing changes.
+
+- **Bedrock and Java as one player.** A `.Gamertag` its owner linked on the site to one of their Java names (premium
+  or offline) plays as that Java name with its CRACKED UUID: same inventory, position, XP, operator. Set inside
+  Floodgate's handshake (Floodgate 2.x `HandshakeHandler`, from the local copy only), only for the Xbox account the
+  app has for the name and only to the CRACKED UUID of the linked name. No password from Bedrock (Xbox proved the
+  identity); from Java nothing changes: a Java join whose UUID Floodgate counts as its own (a linked Bedrock player
+  online or just gone) is refused, so LibreLogin can never skip an offline name's password for it.
+- At Login: a linked join must still be the app's link and its Java name active; a `.Gamertag` from another Xbox
+  account than the one the app has is refused; one that came in unlinked while the link now exists is told to join
+  again. A link that changes while playing disconnects with "join again".
+- `POST /status`: `bedrock_id` (Floodgate's UUID) for Bedrock players online as `.Gamertag`, so the app ties the name
+  to its Xbox account. New refused reasons `bedrock_link_busy`, `bedrock_other_xbox`, `bedrock_link_unknown`.
+- `floodgate` is an optional dependency in `velocity-plugin.json` (loaded first when present). The build compiles
+  against Floodgate 2.2.5 b141 (CI, SHA256 pinned) or the stand-ins in `src/floodgateStubs` (local); nothing of
+  Floodgate is packaged.
+
 ## 1.3.0
 
 Tested on the develop bench as 1.3.0-rc.1 (https://github.com/RR2000/ferraglia/actions/runs/47461872500), with Geyser

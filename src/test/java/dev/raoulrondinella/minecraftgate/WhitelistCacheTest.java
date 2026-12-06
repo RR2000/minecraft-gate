@@ -77,6 +77,37 @@ class WhitelistCacheTest {
     }
 
     @Test
+    void bedrockLinksSurviveTheFile() throws Exception {
+        Path f = dir.resolve("w.json");
+        WhitelistCache c = new WhitelistCache(f);
+        String xbox = "00000000-0000-0000-0009-01234567890a";
+        c.apply(new Api.Names(3, false, List.of(
+                name("Pippo", Api.ACTIVE, false, null, false, 1),
+                new Api.Name(".Pippo_Phone", true, xbox, Api.ACTIVE, true, false, null, null, 2, xbox,
+                        new Api.Linked("Pippo", LinkTokens.crackedUuid("Pippo").toString())),
+                new Api.Name(".Pippo_Tab", true, null, Api.ACTIVE, true, false, null, null, 3, null, null))));
+        c.saveIfDirty();
+        WhitelistCache d = new WhitelistCache(f);
+        d.load();
+        WhitelistCache.Entry e = d.get(".pippo_phone");
+        assertEquals(xbox, e.bedrockId());
+        assertEquals("Pippo", e.linkedName());
+        assertEquals(LinkTokens.crackedUuid("Pippo").toString(), e.linkedUuid());
+        assertNull(d.get(".Pippo_Tab").linkedName());
+        assertNull(d.get("Pippo").bedrockId());
+
+        // separated on the site: the link goes, the Xbox account stays
+        List<WhitelistCache.Entry> before = d.apply(new Api.Names(4, false, List.of(
+                new Api.Name(".Pippo_Phone", true, xbox, Api.ACTIVE, true, false, null, null, 4, xbox, null))));
+        assertEquals("Pippo", before.get(0).linkedName());
+        assertNull(d.get(".Pippo_Phone").linkedName());
+        assertEquals(xbox, d.get(".Pippo_Phone").bedrockId());
+        // other local state is kept on a link change
+        d.markOperatorApplied(".Pippo_Phone", false);
+        assertEquals(xbox, d.get(".Pippo_Phone").bedrockId());
+    }
+
+    @Test
     void kindChangeResetsPassword() {
         WhitelistCache c = new WhitelistCache(dir.resolve("w.json"));
         c.apply(new Api.Names(4, false, List.of(name("Pippo", Api.ACTIVE, false, "h", false, 4))));

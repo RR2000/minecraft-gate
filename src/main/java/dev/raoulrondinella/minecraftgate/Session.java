@@ -15,6 +15,8 @@ final class Session {
     final boolean premium;
     /** from Bedrock (Geyser + Floodgate): premium for the app (Xbox proved the identity), a code instead of a link */
     final boolean bedrock;
+    /** a Bedrock player playing as its linked Java name (name): the Bedrock name (".Gamertag"); null otherwise */
+    final String linkedFrom;
     /** when LibreLogin saw the name (PreLogin): rows it creates from then on belong to this connection */
     final Instant seenAt;
     final Instant joinedAt;
@@ -31,6 +33,11 @@ final class Session {
 
     Session(UUID uuid, String name, String ip, String ipKey, String net, boolean premium, boolean bedrock, Instant seenAt,
             boolean pending) {
+        this(uuid, name, ip, ipKey, net, premium, bedrock, seenAt, pending, null);
+    }
+
+    Session(UUID uuid, String name, String ip, String ipKey, String net, boolean premium, boolean bedrock, Instant seenAt,
+            boolean pending, String linkedFrom) {
         this.uuid = uuid;
         this.name = name;
         this.ip = ip;
@@ -41,6 +48,7 @@ final class Session {
         this.seenAt = seenAt;
         this.joinedAt = Instant.now();
         this.pending = pending;
+        this.linkedFrom = linkedFrom;
     }
 
     void cancelTasks() {

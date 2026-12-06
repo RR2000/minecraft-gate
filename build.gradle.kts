@@ -23,9 +23,19 @@ repositories {
     }
 }
 
+// Floodgate (Bedrock players through Geyser, optional on the proxy): the few API types the gate uses. CI and the
+// release compile against the real pinned jar (-PfloodgateJar=<path>, SHA256 checked by the workflow); without it,
+// against the stand-ins in src/floodgateStubs (same signatures). Never packaged: at run time Floodgate provides them.
+sourceSets {
+    create("floodgateStubs")
+}
+val floodgateApi: FileCollection = (findProperty("floodgateJar") as String?)
+    ?.let { files(it) } ?: sourceSets["floodgateStubs"].output
+
 dependencies {
     compileOnly("com.velocitypowered:velocity-api:4.3.1")
     compileOnly("hWYRE2rd:LibreLoginProd-0.25.11:Qp2MdIWT@jar")
+    compileOnly(floodgateApi)
 
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")

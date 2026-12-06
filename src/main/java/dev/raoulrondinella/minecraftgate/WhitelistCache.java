@@ -18,13 +18,39 @@ import java.util.Map;
 /**
  * Local copy of the minecraft-access names, saved to a file: when the app is down active players still get in,
  * suspended and reserved names stay out. It keeps name, status, premium, the app version of the name, the version
- * whose password was written to LibreLogin and the operator flag already applied: never the hashes.
+ * whose password was written to LibreLogin, the operator flag already applied and, for Bedrock names, the Xbox
+ * account and the linked Java name: never the hashes.
  */
 public final class WhitelistCache {
+    /**
+     * bedrockId, linkedName, linkedUuid: Bedrock names only (see Api.Name): the Xbox account behind the name and the
+     * Java name it plays as.
+     */
     public record Entry(String name, String status, boolean premium, long version, long passwordVersion,
-                        boolean operator, Boolean operatorApplied) {
+                        boolean operator, Boolean operatorApplied, String bedrockId, String linkedName,
+                        String linkedUuid) {
+        public Entry(String name, String status, boolean premium, long version, long passwordVersion,
+                     boolean operator, Boolean operatorApplied) {
+            this(name, status, premium, version, passwordVersion, operator, operatorApplied, null, null, null);
+        }
+
         public boolean active() {
             return Api.ACTIVE.equals(status);
+        }
+
+        Entry withPasswordVersion(long v) {
+            return new Entry(name, status, premium, version, v, operator, operatorApplied, bedrockId, linkedName,
+                    linkedUuid);
+        }
+
+        Entry withOperatorApplied(Boolean v) {
+            return new Entry(name, status, premium, version, passwordVersion, operator, v, bedrockId, linkedName,
+                    linkedUuid);
+        }
+
+        Entry withStatus(String s) {
+            return new Entry(name, s, premium, version, passwordVersion, operator, operatorApplied, bedrockId,
+                    linkedName, linkedUuid);
         }
     }
 
@@ -73,7 +99,9 @@ public final class WhitelistCache {
             before.add(old);
             long pw = old != null && old.premium() == n.premium() ? old.passwordVersion() : 0;
             Boolean op = old == null ? null : old.operatorApplied();
-            names.put(key(n.name()), new Entry(n.name(), n.status(), n.premium(), n.version(), pw, n.operator(), op));
+            Api.Linked l = n.linked();
+            names.put(key(n.name()), new Entry(n.name(), n.status(), n.premium(), n.version(), pw, n.operator(), op,
+                    n.bedrock_id(), l == null ? null : l.name(), l == null ? null : l.uuid()));
         }
         cursor = Math.max(cursor, page.version());
         dirty = true;
@@ -88,8 +116,7 @@ public final class WhitelistCache {
     public synchronized void markPasswordApplied(String name, long version) {
         Entry e = names.get(key(name));
         if (e != null && e.passwordVersion() != version) {
-            names.put(key(name), new Entry(e.name(), e.status(), e.premium(), e.version(), version, e.operator(),
-                    e.operatorApplied()));
+            names.put(key(name), e.withPasswordVersion(version));
             dirty = true;
         }
     }
@@ -97,8 +124,7 @@ public final class WhitelistCache {
     public synchronized void markOperatorApplied(String name, boolean value) {
         Entry e = names.get(key(name));
         if (e != null && !Boolean.valueOf(value).equals(e.operatorApplied())) {
-            names.put(key(name), new Entry(e.name(), e.status(), e.premium(), e.version(), e.passwordVersion(),
-                    e.operator(), value));
+            names.put(key(name), e.withOperatorApplied(value));
             dirty = true;
         }
     }
@@ -119,10 +145,8 @@ public final class WhitelistCache {
     /** Bans issued from the panel before the app's next answer. */
     public synchronized void suspend(String name) {
         Entry e = names.get(key(name));
-        names.put(key(name), e == null
-                ? new Entry(name, Api.SUSPENDED, false, 0, 0, false, null)
-                : new Entry(e.name(), Api.SUSPENDED, e.premium(), e.version(), e.passwordVersion(), e.operator(),
-                        e.operatorApplied()));
+        names.put(key(name), e == null ? new Entry(name, Api.SUSPENDED, false, 0, 0, false, null)
+                : e.withStatus(Api.SUSPENDED));
         dirty = true;
     }
 

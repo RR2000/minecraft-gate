@@ -199,6 +199,46 @@ final class Messages {
                 "<yellow>Il tuo accesso a ferraglia e' stato sospeso.</yellow>");
     }
 
+    // ---- Bedrock and Java as one player
+
+    /** A Java join as a name a Bedrock player plays as right now (or left a few seconds ago). */
+    Component linkedBusy(Player p) {
+        return text(p, "<yellow>This player is in from Bedrock right now.</yellow>\nOne place at a time: leave on Bedrock, "
+                        + "wait half a minute, then join again.",
+                "<yellow>Questo giocatore e' dentro da Bedrock in questo momento.</yellow>\nUn posto alla volta: esci da "
+                        + "Bedrock, aspetta mezzo minuto e rientra.");
+    }
+
+    /** A Bedrock name the app ties to another Xbox account. */
+    Component otherXbox(Player p) {
+        return text(p, "<yellow>This Bedrock name belongs to another Xbox account on ferraglia.</yellow>\nIf it is yours, "
+                        + "write to us from <aqua><site></aqua>",
+                "<yellow>Questo nome Bedrock appartiene a un altro account Xbox su ferraglia.</yellow>\nSe e' tuo, "
+                        + "scrivici da <aqua><site></aqua>");
+    }
+
+    /** Linked on the site while joining: the next join plays as the Java name. */
+    Component joinAgainLinked(Player p, String java) {
+        return MM.deserialize(italian(p)
+                        ? "<green>Collegato a <white><n></white>.</green>\nRientra per giocare come <white><n></white>."
+                        : "<green>Linked to <white><n></white>.</green>\nJoin again to play as <white><n></white>.",
+                Placeholder.unparsed("n", java));
+    }
+
+    /** The Java name a Bedrock name is linked to is not active (any more). */
+    Component linkedNotActive(Player p) {
+        return text(p, "<yellow>The Java name this Bedrock name plays as is not active.</yellow>\nCheck it on "
+                        + "<aqua><site></aqua>",
+                "<yellow>Il nome Java con cui gioca questo nome Bedrock non e' attivo.</yellow>\nControlla su "
+                        + "<aqua><site></aqua>");
+    }
+
+    /** The link changed (linked, separated, another name): join again to get the new one. */
+    Component linkChanged(Player p) {
+        return text(p, "<yellow>The link between your Bedrock and Java names changed.</yellow>\nJoin again.",
+                "<yellow>Il collegamento tra i tuoi nomi Bedrock e Java e' cambiato.</yellow>\nRientra.");
+    }
+
     // ---- messages of the admin (console of the panel): the text is plain, never parsed (no tags, no links)
 
     /** To everyone or to a world: "[Admin] text" with the prefix in gold. */

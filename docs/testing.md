@@ -23,6 +23,16 @@ client cannot do. The exception, on purpose: an offline **reserved** name that i
 `Pancake`, reserved as offline) must get the waiting room and the claim link (`--login` says "accepted", not "asks
 for the original account"): the plugin creates its offline LibreLogin account before LibreLogin asks Mojang.
 
+### Bedrock links on the bench
+
+`tools/minecraft-bench.sh` in ferraglia also joins as Bedrock players without a Bedrock client: it builds Floodgate's
+handshake data (AES-GCM with the bench's own `key.pem`, inside the proxy container; never printed) and `mcping.py
+--floodgate <file>` sends it, then prints the name and UUID of Velocity's login success. Scenarios: a Bedrock name
+linked to a premium Java name and one linked to an offline Java name land as that name with its CRACKED UUID and no
+`/login`; an unlinked Bedrock name stays `.name` with Floodgate's UUID; a Java join as the offline name right after
+its Bedrock player left is refused ("in from Bedrock") and later still asks for `/login`; a link to another person's
+Java name is refused by the app (and by the database).
+
 ## With a real client (Raoul)
 
 To do once the bench (or prod) is ready. You need an original Minecraft account and an offline client (or a second
@@ -64,6 +74,13 @@ launcher). For each test: what to do, what must happen. With the game in Italian
 10. **Limits.** From the same address a third stranger while two are waiting: "Too many requests from your network".
     Many joins in one minute: "Too many attempts"; the panel shows the refused logins (and the app raises its burst
     alarm).
+
+11. **Bedrock and Java as one player** (Geyser on develop: `192.168.69.175:19132` from the home network or WireGuard).
+    Join once from Bedrock with your gamertag and get it approved (code in the waiting room). On the site, Account:
+    the Bedrock name now offers "Play as" one of your active Java names; confirm. Join again from Bedrock: you are
+    the Java name, with its inventory and place, no `/login`. Join from Java with the same name while the Bedrock
+    one is in: refused ("in from Bedrock"). "Separate" on the site: the next Bedrock join is `.Gamertag` again, with
+    its old inventory.
 
 What to check in the proxy log (`docker logs minecraft-proxy`): the plugin never logs player names, full addresses
 (only `x.y.z.0/24`), hashes or tokens. Velocity itself logs player names on connect/disconnect while

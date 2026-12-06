@@ -41,7 +41,11 @@ class AccessClientTest {
                            "status": "active", "active": true, "operator": false,
                            "password": "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy", "version": 57,
                            "librelogin": {"algo": "BCrypt-2A", "salt": "N9qo8uLOickgx2ZMRZoMye",
-                                          "hash": "10$IjZAgcfl7p92ldGxad68LJZdL17lhWy"}}]}""";
+                                          "hash": "10$IjZAgcfl7p92ldGxad68LJZdL17lhWy"}},
+                          {"name": ".Friend_1", "premium": true, "uuid": "00000000-0000-0000-0009-01234567890a",
+                           "status": "active", "active": true, "operator": false, "password": null, "version": 56,
+                           "librelogin": null, "bedrock_id": "00000000-0000-0000-0009-01234567890a",
+                           "linked": {"name": "Friend_1", "uuid": "1b9c0000-0000-3000-8000-000000000000"}}]}""";
             } else if (path.equals("/api/plugin/commands")) {
                 out = """
                         {"commands": [{"id": 12, "kind": "lobby", "args": {"name": "Friend_1"},
@@ -78,6 +82,12 @@ class AccessClientTest {
         assertEquals(f.librelogin().salt(), ours.salt(), "our split equals the app's");
         assertEquals(f.librelogin().hash(), ours.hash());
         assertTrue(seen.get(0).startsWith("GET /api/plugin/names?after=56"), seen.get(0));
+        assertNull(f.bedrock_id());
+        assertNull(f.linked());
+        Api.Name b = n.names().get(1);
+        assertEquals("00000000-0000-0000-0009-01234567890a", b.bedrock_id());
+        assertEquals("Friend_1", b.linked().name());
+        assertEquals("1b9c0000-0000-3000-8000-000000000000", b.linked().uuid());
 
         Api.Command c = client.commands().get(0);
         assertEquals(12, c.id());

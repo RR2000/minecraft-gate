@@ -19,12 +19,21 @@ public final class Api {
     /** LibreLogin's split of the BCrypt hash (CryptoUtil.convertFromBCryptRaw). */
     public record LibreLogin(String algo, String salt, String hash) {}
 
+    /** The Java name a Bedrock name plays as (linked by its owner on the site): name and its CRACKED UUID. */
+    public record Linked(String name, String uuid) {}
+
     /**
      * A name. version grows with every change of the name. password: raw BCrypt ($2a$10$...) for active offline
-     * names, null otherwise.
+     * names, null otherwise. Bedrock names only: bedrock_id = Floodgate's UUID of the Xbox account behind the name (as
+     * first seen online), linked = the Java name it plays as, or null.
      */
     public record Name(String name, boolean premium, String uuid, String status, boolean active, boolean operator,
-                       String password, LibreLogin librelogin, long version) {}
+                       String password, LibreLogin librelogin, long version, String bedrock_id, Linked linked) {
+        public Name(String name, boolean premium, String uuid, String status, boolean active, boolean operator,
+                    String password, LibreLogin librelogin, long version) {
+            this(name, premium, uuid, status, active, operator, password, librelogin, version, null, null);
+        }
+    }
 
     /** GET /names?after=v: names changed after v; more = ask again at once. */
     public record Names(long version, boolean more, List<Name> names) {}

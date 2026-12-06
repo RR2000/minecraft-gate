@@ -20,7 +20,9 @@ import java.util.regex.Pattern;
 /**
  * Proxy, world and player status for the app (POST /status). A sleeping world is never pinged: only its container
  * is inspected, so nothing wakes it up. Velocity's ping does not go through ServerPreConnectEvent, so AutoStopper
- * never sees it anyway. Player list: name and world (null = waiting room, login or lobby).
+ * never sees it anyway. Player list: name and world (null = waiting room, login or lobby); a Bedrock player playing
+ * as itself (".Gamertag") also gives its Xbox account (bedrock_id, Floodgate's UUID): the app ties the name to the
+ * first one it sees, and links hold only for that account.
  */
 final class WorldStatus {
     private static final Pattern VERSION = Pattern.compile("\\d+(\\.\\d+)+");
@@ -31,16 +33,23 @@ final class WorldStatus {
     private final ContainerRuntime runtime;
     private final AccessClient client;
     private final Consumer<String> onOnline;
+    private final boolean floodgate;
     private volatile boolean failing;
 
     WorldStatus(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
                 Consumer<String> onOnline) {
+        this(server, log, cfg, runtime, client, onOnline, server.getPluginManager().isLoaded("floodgate"));
+    }
+
+    WorldStatus(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
+                Consumer<String> onOnline, boolean floodgate) {
         this.server = server;
         this.log = log;
         this.cfg = cfg;
         this.runtime = runtime;
         this.client = client;
         this.onOnline = onOnline;
+        this.floodgate = floodgate;
     }
 
     static String version(String text) {
@@ -89,6 +98,9 @@ final class WorldStatus {
         for (Player p : server.getAllPlayers()) {
             JsonObject o = new JsonObject();
             o.addProperty("name", p.getUsername());
+            if (LinkCodes.bedrock(floodgate, p.getUniqueId(), p.getUsername())) {
+                o.addProperty("bedrock_id", p.getUniqueId().toString());
+            }
             String srv = p.getCurrentServer().map(c -> c.getServerInfo().getName()).orElse(null);
             if (srv != null && cfg.worlds().contains(srv)) {
                 o.addProperty("world", srv);

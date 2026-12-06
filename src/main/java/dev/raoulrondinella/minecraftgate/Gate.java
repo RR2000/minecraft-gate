@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.SocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,6 +28,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,6 +51,12 @@ import java.util.regex.Pattern;
  * spelling of a Java name: nothing is looked up or written for it. From Login on it has Floodgate's name (".Gamertag")
  * and UUID; the app keeps such names as premium (Xbox proved the identity), LibreLogin lets them in without a
  * password, and the waiting room shows a short code to type on the site instead of a link.
+ *
+ * Bedrock and Java as one player (BedrockLinks): a Bedrock name its owner linked to one of their Java names on the site
+ * is let in by Floodgate as that Java name, with its CRACKED UUID (FloodgateHook, during Floodgate's handshake). At
+ * Login such a join is checked again against the local copy. A Java join with the name and UUID a Bedrock player
+ * plays as, while Floodgate still counts that UUID as its own (online, or a few seconds after leaving), is refused:
+ * LibreLogin would take it for the Bedrock player and skip the password.
  */
 final class Gate {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -75,6 +83,10 @@ final class Gate {
     private volatile BiConsumer<String, Boolean> operatorHandler = (n, v) -> { };
     private volatile boolean appDown;
     private final boolean floodgate;
+    /** Floodgate's side: links in the handshake, who it counts as its player (NONE without Floodgate) */
+    private final BedrockBridge bridge;
+    /** joins Floodgate marked at PreLogin (by connection address), until their Login */
+    private final Map<SocketAddress, Instant> floodgateJoins = new ConcurrentHashMap<>();
     private volatile Instant lastAppWarning = Instant.EPOCH;
 
     Gate(Object plugin, ProxyServer server, Logger log, GateConfig cfg, AccessClient client, WhitelistCache cache,
@@ -91,9 +103,24 @@ final class Gate {
         this.tokens = new LinkTokens(cfg.linkKey(), cfg.linkTtl(), Clock.systemUTC());
         this.limits = new Limits(cfg.limits(), Clock.systemUTC());
         this.floodgate = server.getPluginManager().isLoaded("floodgate");
+        BedrockBridge b = BedrockBridge.NONE;
         if (floodgate) {
             log.info("Floodgate found: Bedrock players get a code in the waiting room");
+            try {
+                b = floodgateHook(log);
+                b.install(cache::get);
+            } catch (RuntimeException | LinkageError ex) {
+                log.warn("Floodgate API not usable ({}): Bedrock names are never linked to Java ones",
+                        ex.getClass().getSimpleName());
+                b = BedrockBridge.NONE;
+            }
         }
+        this.bridge = b;
+    }
+
+    /** Only called with Floodgate on the proxy: FloodgateHook needs its classes. */
+    private static BedrockBridge floodgateHook(Logger log) {
+        return new FloodgateHook(log);
     }
 
     Messages messages() {
@@ -151,7 +178,10 @@ final class Gate {
             default -> { }
         }
         if (floodgate && e.getResult().isForceOfflineMode()) {
-            return null; // Bedrock: the bare gamertag, not the name it will play with (see the class comment)
+            // Bedrock: the bare gamertag, not the name it will play with (see the class comment); Login needs to know
+            // that this connection came through Floodgate
+            floodgateJoins.put(e.getConnection().getRemoteAddress(), Instant.now());
+            return null;
         }
         if (!NAME.matcher(name).matches()) {
             return null; // LibreLogin rejects invalid names with its own message
@@ -188,17 +218,41 @@ final class Gate {
             return;
         }
         Player p = e.getPlayer();
-        Lookup l = lookups.remove(key(p.getUsername()));
-        if (l == null) {
-            l = new Lookup(p.getUsername(), Instant.now(), true);
-        }
         InetAddress addr = p.getRemoteAddress().getAddress();
         String ip = addr.getHostAddress();
         String ipKey = Net.limitKey(addr);
         String net = Net.reduced(addr);
+        boolean viaFloodgate = floodgate && floodgateJoins.remove(p.getRemoteAddress()) != null;
+        if (floodgate && !viaFloodgate && bridge.isFloodgatePlayer(p.getUniqueId())) {
+            // a Java client with the name and UUID a Bedrock player plays as (see the class comment)
+            events.add("bedrock_link_busy", p.getUsername(), ip);
+            lookups.remove(key(p.getUsername()));
+            log.info("join denied from {}: that player is in from Bedrock right now", net);
+            e.setResult(ResultedEvent.ComponentResult.denied(messages.linkedBusy(p)));
+            return;
+        }
         boolean bedrock = LinkCodes.bedrock(floodgate, p.getUniqueId(), p.getUsername());
+        if (viaFloodgate && !bedrock) {
+            onLinkedLogin(e, p, ip, ipKey, net);
+            return;
+        }
+        Lookup l = lookups.remove(key(p.getUsername()));
+        if (l == null) {
+            l = new Lookup(p.getUsername(), Instant.now(), true);
+        }
         boolean premium = p.isOnlineMode() || bedrock;
         WhitelistCache.Entry en = cache.get(p.getUsername());
+        if (bedrock && BedrockLinks.otherXbox(en, p.getUniqueId())) {
+            events.add("bedrock_other_xbox", p.getUsername(), ip);
+            log.info("join denied from {}: a Bedrock name of another Xbox account", net);
+            e.setResult(ResultedEvent.ComponentResult.denied(messages.otherXbox(p)));
+            return;
+        }
+        if (bedrock && bridge != BedrockBridge.NONE && BedrockLinks.forJoin(en, p.getUniqueId()) != null) {
+            // linked on the site after the handshake read the local copy: the next join plays as the Java name
+            e.setResult(ResultedEvent.ComponentResult.denied(messages.joinAgainLinked(p, en.linkedName())));
+            return;
+        }
         switch (admission(en, p.getUsername(), premium)) {
             case PLAY -> {
                 sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, premium, bedrock,
@@ -244,6 +298,33 @@ final class Gate {
         }
         log.info("new player waiting from {} ({}{}){}", net, bedrock ? "bedrock" : premium ? "premium" : "offline",
                 en == null ? "" : ", " + en.status(), l.fromCache() ? ", app down" : "");
+    }
+
+    /** A join Floodgate let in as a Java name: the link must still hold in the local copy, the Java name be active. */
+    private void onLinkedLogin(LoginEvent e, Player p, String ip, String ipKey, String net) {
+        BedrockBridge.LinkedJoin lj = bridge.linked(p.getUniqueId());
+        WhitelistCache.Entry b = lj == null ? null : cache.get(lj.bedrockName());
+        switch (BedrockLinks.admission(b, cache.get(p.getUsername()), lj == null ? null : lj.floodgateId(),
+                p.getUsername(), p.getUniqueId())) {
+            case PLAY -> {
+                sessions.put(p.getUniqueId(), new Session(p.getUniqueId(), p.getUsername(), ip, ipKey, net, true, true,
+                        Instant.now(), false, lj.bedrockName()));
+                log.info("a Bedrock player joined from {} as the Java name it is linked to", net);
+            }
+            case SUSPENDED -> {
+                events.add("suspended", p.getUsername(), ip);
+                e.setResult(ResultedEvent.ComponentResult.denied(messages.banned(p)));
+            }
+            case NOT_ACTIVE -> {
+                log.info("join denied from {}: the linked Java name is not active", net);
+                e.setResult(ResultedEvent.ComponentResult.denied(messages.linkedNotActive(p)));
+            }
+            case NO_LINK -> {
+                events.add("bedrock_link_unknown", p.getUsername(), ip);
+                log.info("join denied from {}: a Bedrock link the app does not have (any more)", net);
+                e.setResult(ResultedEvent.ComponentResult.denied(messages.linkChanged(p)));
+            }
+        }
     }
 
     @Subscribe
@@ -513,6 +594,8 @@ final class Gate {
         }
         limits.sweep();
         dropAbandonedJoins();
+        Instant old = Instant.now().minusSeconds(120);
+        floodgateJoins.values().removeIf(at -> at.isBefore(old));
     }
 
     /**
@@ -532,6 +615,9 @@ final class Gate {
     private void handleChange(Api.Name n, WhitelistCache.Entry old) {
         if (n.active() && !n.premium() && n.password() != null) {
             applyPassword(n);
+        }
+        if (n.name().startsWith(LinkCodes.BEDROCK_PREFIX)) {
+            relink(n, old);
         }
         Optional<Session> os = session(n.name());
         if (os.isEmpty()) {
@@ -556,6 +642,26 @@ final class Gate {
             player.disconnect(messages.banned(player));
         } else if (!s.pending) {
             player.disconnect(messages.revoked(player));
+        }
+    }
+
+    /**
+     * A Bedrock name whose link changed (linked, separated, another Java name, another Xbox account) or that stopped
+     * being active: whoever plays from it right now, as itself or as the Java name, joins again and gets the new state.
+     */
+    private void relink(Api.Name n, WhitelistCache.Entry old) {
+        String was = old == null ? null : old.linkedName();
+        String now = n.linked() == null ? null : n.linked().name();
+        boolean changed = !Objects.equals(was, now)
+                || !Objects.equals(old == null ? null : old.bedrockId(), n.bedrock_id());
+        for (Session s : sessions.values()) {
+            boolean fromIt = n.name().equalsIgnoreCase(s.linkedFrom)
+                    || (s.bedrock && s.linkedFrom == null && n.name().equalsIgnoreCase(s.name) && now != null);
+            if (!fromIt || (!changed && n.active())) {
+                continue;
+            }
+            server.getPlayer(s.uuid).ifPresent(pl -> pl.disconnect(Api.SUSPENDED.equals(n.status())
+                    ? messages.banned(pl) : messages.linkChanged(pl)));
         }
     }
 
@@ -644,6 +750,7 @@ final class Gate {
     }
 
     void shutdown() {
+        bridge.uninstall();
         sessions.values().forEach(Session::cancelTasks);
         try {
             cache.saveIfDirty();

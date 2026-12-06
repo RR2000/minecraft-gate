@@ -93,6 +93,35 @@ Bedrock players cannot click links: the waiting room shows a code of 8 character
 to type on `<site>/code`, which opens the same page as the link. The app keeps it 10 minutes at most, once, and
 drops it when the player leaves or gets in. Until the app has the code, the link is shown as text.
 
+### Bedrock and Java as one player
+
+The owner of a Bedrock name and of a Java name (premium or offline, both active) can link them on the site. A linked
+Bedrock join then plays **as the Java name**: same name, same CRACKED UUID (the one the worlds use for every name),
+so the same inventory, position, XP and operator. The `.Gamertag` playerdata stays where it is and is used again if
+the names are separated.
+
+- **Only the app decides.** Floodgate's own linking stays off (`player-link: enabled: false`, no `/linkaccount`). For
+  each Bedrock join, the gate's handler inside Floodgate's handshake (Floodgate 2.x `HandshakeHandler` API) reads the
+  local copy: the `.Gamertag` must be active, linked, the join must come from the Xbox account the app has for the
+  name (`bedrock_id`, the first one the gate reported online), and the linked UUID must be the CRACKED one of the
+  linked name. Anything else: no link, the player is `.Gamertag` as before. A link that came with the Geyser data is
+  replaced. The handler never calls the app.
+- **No password from Bedrock, never skipped from Java.** LibreLogin lets in, without a password, any UUID Floodgate
+  counts as its own, and Floodgate counts the Java UUID of a linked player while it is online and for 20 seconds
+  after it leaves. So at Login the gate refuses a Java join (not through Floodgate) whose UUID Floodgate counts:
+  "This player is in from Bedrock right now". The Java side of an offline name keeps its LibreLogin password; with
+  `kick-existing-players = false` a second connection of the same player is refused anyway.
+- **At Login** a linked join is checked again (the link may have changed since the handshake): the Java name must be
+  active (suspended: banned). A `.Gamertag` join whose name the app ties to another Xbox account is refused (the
+  gamertag was given up and taken by someone else); one that came in unlinked while the app now has the link is told
+  to join again.
+- **Changes while playing**: linking, separating, another Java name or another Xbox account disconnect whoever plays
+  from that Bedrock name ("join again"); a suspended name is banned as before.
+- **Skin**: a linked Bedrock player has the default skin (Floodgate looks up Mojang skins by UUID, and the CRACKED UUID
+  has none).
+- **Floodgate version**: the `HandshakeHandler` API is deprecated and gone in Floodgate 3; the gate needs Floodgate
+  2.x (tested with 2.2.5 b141). Without Floodgate (or with an API it cannot use) nothing is ever linked.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
@@ -193,6 +222,8 @@ is authoritative. How the plugin uses it:
     must not come from an original account with the same name.
   - `password` (raw `$2a$10$...`, active offline names only) is written into LibreLogin with its API when the name's
     `version` moves; our own split equals the app's `librelogin` field (tested).
+  - Bedrock names: `bedrock_id` (the Xbox account the app ties the name to) and `linked` (`{"name", "uuid"}` of the
+    Java name it plays as, or null). See "Bedrock and Java as one player".
   - `operator`: given or taken through RCON on the running worlds, on the others when they wake up.
   - A name that becomes `active` while its player is in the waiting room is promoted (premium: lobby; offline:
     "type /login"); one that stops being active while playing is disconnected.
@@ -206,12 +237,14 @@ is authoritative. How the plugin uses it:
   save-on, ban-ip, pardon-ip). `say` and `console` older than 2 minutes are refused (failed, not run).
   A command handed out again (result not delivered) gets the stored result, it is not run twice.
 - **`POST /status`** every `MC_GATE_WORLDS_SECONDS`: `{"proxy": {"version"}, "worlds": [{"name", "status", "version",
-  "players"}], "online": [{"name", "world"}]}`. World `status`: `online` (answers the ping), `starting` (container
+  "players"}], "online": [{"name", "world", "bedrock_id"}]}`; `bedrock_id` (Floodgate's UUID of the Xbox account)
+  only for a Bedrock player playing as `.Gamertag`. World `status`: `online` (answers the ping), `starting` (container
   running, no answer yet), `asleep` (container stopped: never pinged), `off` (no container or no answer). `world` of
   a player is `null` outside the worlds (waiting room, login, lobby).
 - **`POST /refused`** on every round: `{"attempts": [{"name", "reason", "ip"}]}`, reasons `reserved_wrong_case`, `suspended`,
   `premium_name_offline`, `offline_name_premium`, `waiting_room_full`, `too_many_links`, `too_many_attempts`,
-  `wrong_password`. The app turns the address into a keyed fingerprint at once and detects bursts itself; the plugin
+  `wrong_password`, `bedrock_link_busy` (a Java join as a player that is in from Bedrock), `bedrock_other_xbox` (a
+  Bedrock name from another Xbox account), `bedrock_link_unknown` (a linked join the app no longer has). The app turns the address into a keyed fingerprint at once and detects bursts itself; the plugin
   never logs it.
 
 - **`POST /console`** every `MC_GATE_LOGS_SECONDS` when there is something: `{"lines": [{"source", "kind", "at",
