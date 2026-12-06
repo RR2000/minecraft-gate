@@ -5,6 +5,6 @@
   "description": "Gate for the ferraglia worlds: whitelist from minecraft-access, waiting room, signed links, LibreLogin passwords, panel commands",
   "url": "https://github.com/RR2000/minecraft-gate",
   "authors": ["RR2000"],
-  "dependencies": [{"id": "librelogin", "optional": false}],
+  "dependencies": [{"id": "librelogin", "optional": false}, {"id": "viaversion", "optional": true}],
   "main": "dev.raoulrondinella.minecraftgate.GatePlugin"
 }
