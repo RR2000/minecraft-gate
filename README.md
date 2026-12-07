@@ -125,7 +125,7 @@ the names are separated.
 ### The world menu (`/worlds`)
 
 Nobody types a world's name. `/worlds` opens the menu, and it opens by itself two seconds after a player who may play
-reaches the lobby (`MC_GATE_LOBBY`):
+reaches the lobby (`MC_GATE_LOBBY_SERVER`):
 
 - **Java**: a clickable line per world in the chat; a click runs `/worlds <name>`, which joins that world (also typed,
   with tab completion).
