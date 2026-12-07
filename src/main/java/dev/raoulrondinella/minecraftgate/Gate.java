@@ -238,7 +238,8 @@ final class Gate {
         }
         Lookup l = lookups.remove(key(p.getUsername()));
         if (l == null) {
-            l = new Lookup(p.getUsername(), Instant.now(), true);
+            // a Floodgate join skips the PreLogin lookup on purpose (it never asks the app): not "app down"
+            l = new Lookup(p.getUsername(), Instant.now(), !viaFloodgate);
         }
         boolean premium = p.isOnlineMode() || bedrock;
         WhitelistCache.Entry en = cache.get(p.getUsername());
