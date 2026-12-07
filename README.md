@@ -122,6 +122,21 @@ the names are separated.
 - **Floodgate version**: the `HandshakeHandler` API is deprecated and gone in Floodgate 3; the gate needs Floodgate
   2.x (tested with 2.2.5 b141). Without Floodgate (or with an API it cannot use) nothing is ever linked.
 
+### The world menu (`/worlds`)
+
+Nobody types a world's name. `/worlds` opens the menu, and it opens by itself two seconds after a player who may play
+reaches the lobby (`MC_GATE_LOBBY`):
+
+- **Java**: a clickable line per world in the chat; a click runs `/worlds <name>`, which joins that world (also typed,
+  with tab completion).
+- **Bedrock**: a Floodgate form (Cumulus `SimpleForm`) with one button per world; without Floodgate, or if the form
+  cannot be sent, the chat lines.
+- Order: the player's **last world** first, then the worlds of `MC_GATE_WORLDS` in their order. The last world is
+  kept by the name the gate sees (a linked Bedrock player: the Java name, so Bedrock and Java share it), in
+  `last-worlds.json` of the plugin folder, written when a player reaches a world.
+- A sleeping world (state from the last round of `/status`) says it will be woken; joining it is the same connection
+  as `/server`, so AutoStopper wakes it and the progress bar shows.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of

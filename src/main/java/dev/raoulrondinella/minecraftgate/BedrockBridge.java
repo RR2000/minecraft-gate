@@ -1,7 +1,9 @@
 package dev.raoulrondinella.minecraftgate;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 
 /**
  * What the gate needs from Floodgate. NONE without Floodgate on the proxy (prod today): nothing is Bedrock, nothing
@@ -22,6 +24,12 @@ interface BedrockBridge {
 
     void uninstall();
 
+    /**
+     * A Bedrock form with one button per entry (Floodgate's Cumulus SimpleForm); clicked gets the index of the button.
+     * @return false when the player is not a Bedrock one or the form could not be sent (the caller falls back to chat)
+     */
+    boolean sendButtons(UUID uuid, String title, String content, List<String> buttons, IntConsumer clicked);
+
     BedrockBridge NONE = new BedrockBridge() {
         @Override
         public void install(Function<String, WhitelistCache.Entry> localCopy) {
@@ -39,6 +47,11 @@ interface BedrockBridge {
 
         @Override
         public void uninstall() {
+        }
+
+        @Override
+        public boolean sendButtons(UUID uuid, String title, String content, List<String> buttons, IntConsumer clicked) {
+            return false;
         }
     };
 }

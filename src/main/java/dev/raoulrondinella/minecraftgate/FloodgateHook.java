@@ -1,13 +1,16 @@
 package dev.raoulrondinella.minecraftgate;
 
+import org.geysermc.cumulus.form.SimpleForm;
 import org.geysermc.floodgate.api.FloodgateApi;
 import org.geysermc.floodgate.api.InstanceHolder;
 import org.geysermc.floodgate.api.player.FloodgatePlayer;
 import org.geysermc.floodgate.util.LinkedPlayer;
 import org.slf4j.Logger;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 
 /**
  * The gate inside Floodgate's handshake (its HandshakeHandler API, Floodgate 2.x): for every Bedrock join it sets the
@@ -55,6 +58,25 @@ final class FloodgateHook implements BedrockBridge {
             return null;
         }
         return new LinkedJoin(p.getJavaUsername(), p.getJavaUniqueId());
+    }
+
+    @Override
+    public boolean sendButtons(UUID uuid, String title, String content, List<String> buttons, IntConsumer clicked) {
+        FloodgatePlayer p = api.getPlayer(uuid);
+        if (p == null) {
+            return false;
+        }
+        SimpleForm.Builder f = SimpleForm.builder().title(title).content(content);
+        for (String b : buttons) {
+            f.button(b);
+        }
+        f.validResultHandler(r -> clicked.accept(r.clickedButtonId()));
+        try {
+            return api.sendForm(uuid, f);
+        } catch (RuntimeException ex) {
+            log.warn("Bedrock form not sent ({})", ex.getClass().getSimpleName());
+            return false;
+        }
     }
 
     @Override
