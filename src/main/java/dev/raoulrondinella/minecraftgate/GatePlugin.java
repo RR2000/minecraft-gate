@@ -83,6 +83,16 @@ public final class GatePlugin {
         gate.onOperatorChange(commands::setOperator);
         WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
         server.getEventManager().register(this, gate);
+        // the world menu: /worlds, and on arrival in the lobby (the last world first)
+        LastWorlds lastWorlds = new LastWorlds(dataDir.resolve("last-worlds.json"));
+        try {
+            lastWorlds.load();
+        } catch (IOException ex) {
+            log.warn("unreadable last worlds, starting empty: {}", ex.getMessage());
+        }
+        WorldMenu menu = new WorldMenu(this, server, log, cfg, gate.bridge(), gate::mayPlay, lastWorlds, status::state);
+        server.getEventManager().register(this, menu);
+        server.getCommandManager().register(server.getCommandManager().metaBuilder("worlds").plugin(this).build(), menu);
         // console of the panel: chat (only past the gate and the login), joins, leaves, moves, container logs
         Set<String> limbos = Set.of(cfg.waitServer(), cfg.loginServer());
         ConsoleFeed feed = new ConsoleFeed(log, ConsoleFeed::safeSource, p -> gate.mayPlay(p)
