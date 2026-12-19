@@ -33,6 +33,14 @@ linked to a premium Java name and one linked to an offline Java name land as tha
 its Bedrock player left is refused ("in from Bedrock") and later still asks for `/login`; a link to another person's
 Java name is refused by the app (and by the database).
 
+### Restart notice on the bench
+
+`tools/minecraft-bench.sh` (gate 1.7 and later) keeps the test player in the lobby, runs ferraglia's
+`compose/minecraft-game/restart-notice.sh` against the bench (a short countdown through `update-notice` in the plugin
+folder), then restarts the bench proxy: the player must see the countdown boss bar and the chat line, the script must
+read `players=1` from `update-notice.done`, and the disconnect must be the "Update in progress" screen, not Velocity's
+"Proxy shutting down".
+
 ## With a real client (Raoul)
 
 To do once the bench (or prod) is ready. You need an original Minecraft account and an offline client (or a second

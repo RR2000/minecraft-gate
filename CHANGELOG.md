@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0
+
+- **The proxy says why it goes down.** On Velocity's `ProxyPreShutdownEvent` (after it stops accepting joins, before
+  it disconnects everybody with its own "Proxy shutting down"; `ProxyShutdownEvent` only comes after that) every
+  player is disconnected with a clear screen in their language: "Update in progress - the server is back in about a
+  minute, your world is saved, just join again" after a deploy's notice, "The server is restarting" otherwise.
+- **Restart notice for deploys.** A deploy writes `update-notice` (seconds of the countdown, 5-120) in the plugin
+  folder; the gate takes it within a second and, if anybody is on the proxy (lobby, waiting room or a world), shows a
+  countdown to all of them: a boss bar refreshed every second (yellow, red in the last 10 s), a chat line with the
+  reason at the start, at 30 and at 10 seconds (and once to who joins meanwhile), a title at the start and the big
+  number for the last 5 seconds. It ends early when the last player leaves. The answer `update-notice.done`
+  (`players=<n>`) tells the deploy to go on; with nobody online it comes at once. Works even when joining is closed
+  by a configuration problem. In ferraglia: `compose/minecraft-game/deploy.sh`.
+
 ## 1.6.0
 
 - **A guide for a game on another version than a world.** A world that refuses the client ("Outdated client",

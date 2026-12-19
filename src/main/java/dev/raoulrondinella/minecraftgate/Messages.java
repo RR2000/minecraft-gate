@@ -419,6 +419,65 @@ final class Messages {
                 Placeholder.unparsed("w", world));
     }
 
+    // ---- restart of the proxy (UpdateNotice): a deploy's countdown, then the disconnect screen
+
+    /** Boss bar of the countdown; 0 = the countdown is over, restarting now. */
+    static Component restartBar(Player p, long left) {
+        boolean it = italian(p);
+        if (left <= 0) {
+            return Component.text(it ? "Aggiornamento: il server riparte adesso" : "Update: the server restarts now",
+                    NamedTextColor.RED);
+        }
+        return Component.text()
+                .append(Component.text(it ? "Aggiornamento: il server riparte tra " : "Update: the server restarts in ",
+                        NamedTextColor.YELLOW))
+                .append(Component.text(left + " s", NamedTextColor.WHITE, TextDecoration.BOLD))
+                .build();
+    }
+
+    /** Chat line of the countdown, with the reason and what to do. */
+    static Component restartChat(Player p, long left) {
+        return MM.deserialize(italian(p)
+                        ? "<gold><b>[Server]</b></gold> <yellow>Aggiornamento in corso: il server riparte tra <white><sec> s</white>."
+                        + "</yellow> <gray>Il tuo mondo e' salvato: torna tra un minuto circa, basta rientrare.</gray>"
+                        : "<gold><b>[Server]</b></gold> <yellow>Update in progress: the server restarts in <white><sec> s</white>."
+                        + "</yellow> <gray>Your world is saved: it is back in about a minute, just join again.</gray>",
+                Placeholder.unparsed("sec", Long.toString(left)));
+    }
+
+    static Component restartTitle(Player p) {
+        return Component.text(italian(p) ? "Aggiornamento in corso" : "Update in progress", NamedTextColor.GOLD,
+                TextDecoration.BOLD);
+    }
+
+    static Component restartSubtitle(Player p, long left) {
+        return Component.text(italian(p) ? "Il server riparte tra " + left + " s" : "The server restarts in " + left + " s",
+                NamedTextColor.YELLOW);
+    }
+
+    /** The big number of the last seconds. */
+    static Component restartNumber(long left) {
+        return Component.text(Long.toString(left), left <= 3 ? NamedTextColor.RED : NamedTextColor.YELLOW, TextDecoration.BOLD);
+    }
+
+    /** Disconnect screen of a deploy's restart (static: no site, it works even when the gate is closed). */
+    static Component updateKick(Player p) {
+        return mm(italian(p)
+                ? "<yellow><b>Aggiornamento in corso</b></yellow>\nIl server torna tra un minuto circa.\n<gray>Il tuo "
+                + "mondo e' salvato, basta rientrare.</gray>"
+                : "<yellow><b>Update in progress</b></yellow>\nThe server is back in about a minute.\n<gray>Your world is "
+                + "saved, just join again.</gray>");
+    }
+
+    /** Disconnect screen of any other stop of the proxy (a reboot of the host, a restart by hand). */
+    static Component restartKick(Player p) {
+        return mm(italian(p)
+                ? "<yellow><b>Il server si sta riavviando</b></yellow>\nTorna tra qualche minuto.\n<gray>Il tuo mondo e' "
+                + "salvato, basta rientrare.</gray>"
+                : "<yellow><b>The server is restarting</b></yellow>\nIt is back in a few minutes.\n<gray>Your world is "
+                + "saved, just join again.</gray>");
+    }
+
     Component kicked(Player p, String reason) {
         if (reason == null || reason.isBlank()) {
             return text(p, "<yellow>You were disconnected by an administrator.</yellow>",
