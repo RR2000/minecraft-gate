@@ -130,6 +130,57 @@ final class Messages {
                 : "<yellow>This world is going to sleep: taking you back to the lobby.</yellow>");
     }
 
+    // ---- a client and a world on different Minecraft versions (VersionGuide)
+
+    /** The world refused the client: the game is older than the world (no ViaBackwards on the proxy). */
+    Component clientTooOld(Player p, String world, String version) {
+        return version(p, world, version,
+                "<yellow><world> runs on Minecraft <v>, your game is older.</yellow>\n<gray>Update it: in the "
+                        + "Minecraft Launcher choose the latest release and press <white>Play</white>, then join again."
+                        + "</gray>",
+                "<yellow><world> gira su Minecraft <v>, il tuo gioco e' piu' vecchio.</yellow>\n<gray>Aggiornalo: "
+                        + "nel Minecraft Launcher scegli l'ultima versione e premi <white>Gioca</white>, poi rientra."
+                        + "</gray>");
+    }
+
+    /** The world refused the client: the game is newer than anything the world understands yet. */
+    Component clientTooNew(Player p, String world, String version) {
+        return version(p, world, version,
+                "<yellow><world> does not support your Minecraft version yet: it runs on <v>.</yellow>\n<gray>To "
+                        + "play now, in the Minecraft Launcher open <white>Installations</white>, then <white>New "
+                        + "installation</white>, pick version <white><v></white>, create it and play with it. The new "
+                        + "version usually works here within a few days.</gray>",
+                "<yellow><world> non supporta ancora la tua versione di Minecraft: gira su <v>.</yellow>\n<gray>Per "
+                        + "giocare subito, nel Minecraft Launcher apri <white>Installazioni</white>, poi <white>Nuova "
+                        + "installazione</white>, scegli la versione <white><v></white>, creala e gioca con quella. Di "
+                        + "solito in pochi giorni funziona anche la versione nuova.</gray>");
+    }
+
+    /** The world refused the client and did not say which side is behind. */
+    Component clientOtherVersion(Player p, String world, String version) {
+        return version(p, world, version,
+                "<yellow><world> runs on Minecraft <v> and does not accept your game version.</yellow>\n<gray>In "
+                        + "the Minecraft Launcher open <white>Installations</white>, then <white>New installation"
+                        + "</white>, pick version <white><v></white>, create it and play with it.</gray>",
+                "<yellow><world> gira su Minecraft <v> e non accetta la versione del tuo gioco.</yellow>\n<gray>Nel "
+                        + "Minecraft Launcher apri <white>Installazioni</white>, poi <white>Nuova installazione</white>, "
+                        + "scegli la versione <white><v></white>, creala e gioca con quella.</gray>");
+    }
+
+    private static Component version(Player p, String world, String version, String en, String it) {
+        return MM.deserialize(italian(p) ? it : en, Placeholder.unparsed("world", world),
+                Placeholder.unparsed("v", version));
+    }
+
+    /**
+     * The server list of a client the proxy does not know (newer than the proxy and ViaVersion): two short lines. The
+     * client sends no language before it joins, so both languages, English first.
+     */
+    static Component pingTooNew(String version) {
+        return MM.deserialize("<yellow>Your game is too new / Gioco troppo nuovo</yellow>\n<gray>Launcher: pick / "
+                + "scegli</gray> <white>Minecraft <v></white>", Placeholder.unparsed("v", version));
+    }
+
     // ---- disconnect screens (p == null: the join was refused before the client sent its locale, English)
 
     /** End of the waiting time, the request was sent from the link and waits for an approver. */

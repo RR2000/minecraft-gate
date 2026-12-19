@@ -93,6 +93,10 @@ public final class GatePlugin {
         WorldMenu menu = new WorldMenu(this, server, log, cfg, gate.bridge(), gate::mayPlay, lastWorlds, status::state);
         server.getEventManager().register(this, menu);
         server.getCommandManager().register(server.getCommandManager().metaBuilder("worlds").plugin(this).build(), menu);
+        // a client on another Minecraft version than a world: a guide instead of "Outdated client" (and the server list
+        // of a client newer than the proxy)
+        server.getEventManager().register(this, new VersionGuide(log, gate.messages(), cfg.lobbyServer(), server::getServer,
+                com.velocitypowered.api.network.ProtocolVersion.MAXIMUM_VERSION.getMostRecentSupportedVersion()));
         // console of the panel: chat (only past the gate and the login), joins, leaves, moves, container logs
         Set<String> limbos = Set.of(cfg.waitServer(), cfg.loginServer());
         ConsoleFeed feed = new ConsoleFeed(log, ConsoleFeed::safeSource, p -> gate.mayPlay(p)

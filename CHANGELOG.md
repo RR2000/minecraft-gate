@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- **A guide for a game on another version than a world.** A world that refuses the client ("Outdated client",
+  "Outdated server", or the vanilla keys) no longer shows the bare kick: older game, update it; newer game, pick the
+  world's version in the launcher (Installations > New installation) until the server catches up. In Italian for
+  Italian clients, English otherwise; the player stays in the lobby (or is sent there) with the text in the chat.
+- **Server list for a client newer than the proxy** (Velocity refuses it before any plugin): version `Minecraft X`
+  and a two-line description in English and Italian, "pick Minecraft X in the launcher".
+
 ## 1.5.0
 
 - **World menu, no world names to type.** `/worlds` opens it, and it opens by itself when a player who may play

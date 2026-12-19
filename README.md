@@ -137,6 +137,24 @@ reaches the lobby (`MC_GATE_LOBBY_SERVER`):
 - A sleeping world (state from the last round of `/status`) says it will be woken; joining it is the same connection
   as `/server`, so AutoStopper wakes it and the progress bar shows.
 
+### A game on another version than a world
+
+Worlds move to a new Minecraft by themselves (ferraglia, "Minecraft versions"), and ViaVersion on the proxy translates
+newer clients but never older ones. A friend who ends up on the wrong version is told what to do, in their language
+(Italian for an Italian client, English otherwise):
+
+- **A world refuses the client** (Paper's "Outdated client! Please use X" / "Outdated server! I'm still on X", or the
+  vanilla keys `multiplayer.disconnect.outdated_client`, `outdated_server`, `incompatible`): instead of the bare kick,
+  a guide. An older game: update it (latest release in the launcher). A newer game: in the launcher,
+  Installations > New installation, the world's version, until the server catches up. Coming from the lobby the player
+  stays there and reads it in the chat; without a server the player goes to the lobby (`MC_GATE_LOBBY_SERVER`) with it;
+  refused by the lobby itself, it is the disconnect screen. Other kicks are left alone.
+- **A client newer than the proxy and ViaVersion** cannot join at all: Velocity refuses it in the handshake, before
+  any plugin, with the client's own "Incompatible client" text. The server list helps first: for such a client the
+  version reads `Minecraft X` (the newest version the proxy speaks, the worlds' version) and the description
+  `Your game is too new / Gioco troppo nuovo` - `Launcher: pick / scegli Minecraft X`, both languages, since a ping
+  carries no language.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
