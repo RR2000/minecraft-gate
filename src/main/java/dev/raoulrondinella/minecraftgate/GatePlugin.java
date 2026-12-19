@@ -42,6 +42,17 @@ public final class GatePlugin {
 
     @Subscribe
     public void onInit(ProxyInitializeEvent e) {
+        // restart notice first, independent of the configuration: a deploy's countdown, and a clear disconnect screen
+        // when the proxy stops even if joining is closed
+        UpdateNotice notice = new UpdateNotice(log, dataDir, server::getAllPlayers, java.time.Clock.systemUTC());
+        server.getEventManager().register(this, notice);
+        server.getScheduler().buildTask(this, () -> {
+            try {
+                notice.tick();
+            } catch (RuntimeException ex) {
+                log.warn("restart notice: {}", ex.toString());
+            }
+        }).delay(1, TimeUnit.SECONDS).repeat(1, TimeUnit.SECONDS).schedule();
         GateConfig cfg;
         try {
             cfg = GateConfig.from(System::getenv);

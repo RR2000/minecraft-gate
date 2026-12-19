@@ -155,6 +155,32 @@ newer clients but never older ones. A friend who ends up on the wrong version is
   `Your game is too new / Gioco troppo nuovo` - `Launcher: pick / scegli Minecraft X`, both languages, since a ping
   carries no language.
 
+### Restarts and deploys
+
+When the proxy stops, every player gets a disconnect screen that says why, in their language, instead of Velocity's
+"Proxy shutting down": the gate does it on `ProxyPreShutdownEvent`, which Velocity fires after it stops accepting
+joins and before it disconnects everybody itself (`ProxyShutdownEvent` comes only after that, too late).
+
+- After a restart notice (below, within the last 10 minutes): "Update in progress - the server is back in about a
+  minute. Your world is saved, just join again."
+- Any other stop (a reboot of the host, a restart by hand): "The server is restarting - it is back in a few minutes".
+
+A deploy that is about to restart the proxy warns the players first (ferraglia, `compose/minecraft-game/deploy.sh`):
+
+1. it writes the file `update-notice` in the plugin folder (`plugins/minecraft-gate/`), one line with the seconds of
+   the countdown (clamped to 5-120);
+2. the gate looks for it every second and removes it (a deploy that still finds it after a few seconds knows no gate
+   took it). A request older than 30 seconds (written while the proxy was down) is ignored;
+3. with nobody on the proxy it answers at once; otherwise every player (lobby, waiting room, worlds) gets a boss bar
+   counting down every second (yellow, red for the last 10 s), a chat line with the reason at the start, at 30 and at
+   10 seconds (and once to who joins meanwhile), a title at the start and the big number for the last 5 seconds. It
+   ends early when the last player leaves;
+4. the answer is the file `update-notice.done`, `players=<n>` (players online when the request came), written at the
+   end of the countdown: the deploy saves the worlds and restarts the proxy. The bar then says "restarting now" until
+   the proxy goes down (at most 60 s, for a deploy that failed afterwards).
+
+This part does not depend on the configuration: it works even when joining is closed.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
@@ -235,7 +261,8 @@ closed for everyone**.
 Files in the plugin folder (`plugins/minecraft-gate/`): `whitelist-cache.json` (names with status, premium flag,
 the version whose password is already in LibreLogin and the operator flag already applied: never hashes) and `pending-ops.json` (operator changes
 for sleeping worlds, applied when they wake up), `logs-cursor.json` (time of the last container log line sent, per
-container) and `wake-times.json` (the last 5 wake durations per world, for the estimate).
+container), `wake-times.json` (the last 5 wake durations per world, for the estimate), `last-worlds.json` (the world
+menu) and, only for a moment during a deploy, `update-notice` and `update-notice.done` (restart notice, above).
 
 ## API contract (plugin -> minecraft-access)
 
