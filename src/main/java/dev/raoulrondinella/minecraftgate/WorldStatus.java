@@ -11,7 +11,9 @@ import dev.raoulrondinella.minecraftgate.runtime.ContainerRuntime;
 import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -35,6 +37,8 @@ final class WorldStatus {
     private final Consumer<String> onOnline;
     private final boolean floodgate;
     private volatile boolean failing;
+    /** The last state seen of every world (asleep, starting, online, off), for the world menu. */
+    private final Map<String, String> states = new ConcurrentHashMap<>();
 
     WorldStatus(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
                 Consumer<String> onOnline) {
@@ -92,6 +96,7 @@ final class WorldStatus {
                 }
             }
             w.addProperty("status", state);
+            states.put(name, state);
             worlds.add(w);
         }
         JsonArray online = new JsonArray();
@@ -131,6 +136,11 @@ final class WorldStatus {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** The last state seen of a world (asleep, starting, online, off), null before the first round. */
+    String state(String world) {
+        return states.get(world);
     }
 
     void sendOnce() {

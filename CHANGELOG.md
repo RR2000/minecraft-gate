@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- **World menu, no world names to type.** `/worlds` opens it, and it opens by itself when a player who may play
+  reaches the lobby. Java: a clickable line per world in the chat (`/worlds <name>` joins directly). Bedrock: a
+  Floodgate form (Cumulus SimpleForm) with one button per world. The player's **last world** comes first (kept by the
+  name the gate sees, so a linked Bedrock player shares it with their Java name, in `last-worlds.json` of the plugin
+  folder); a sleeping world says it will be woken, and joining it goes through the usual wake-up and progress bar.
+  Texts in English and Italian.
+- The "app down" label is no longer written for every Bedrock join (log only).
+
 ## 1.4.0
 
 Needs minecraft-access with Bedrock links (`bedrock_id` and `linked` in `GET /names`, `bedrock_id` in `/status`).

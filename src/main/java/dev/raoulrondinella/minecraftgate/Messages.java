@@ -9,7 +9,9 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Texts shown to players. English is the base; Italian is the translation, picked from the client's locale. Screens
@@ -276,6 +278,65 @@ final class Messages {
                 .append(Component.text(world, NamedTextColor.WHITE, TextDecoration.BOLD))
                 .append(Component.text(":" + tail, NamedTextColor.YELLOW))
                 .build();
+    }
+
+    // ---- the world menu (/worlds, and on arrival in the lobby)
+
+    /** Java: a clickable line per world, the last world first; asleep worlds say they will be woken. */
+    static Component worldsChat(Player p, List<String> worlds, String last, Function<String, String> state) {
+        boolean it = italian(p);
+        var b = Component.text()
+                .append(Component.text(it ? "Mondi" : "Worlds", NamedTextColor.GOLD, TextDecoration.BOLD))
+                .append(Component.text(it ? " - clicca per entrare (anche /worlds):" : " - click to join (also /worlds):",
+                        NamedTextColor.GRAY));
+        for (String w : worlds) {
+            String note = worldNote(it, w.equals(last), state.apply(w));
+            Component hover = Component.text(it ? "Entra in " + w : "Join " + w);
+            b.append(Component.newline())
+                    .append(Component.text(" > ", NamedTextColor.DARK_GRAY))
+                    .append(Component.text(w, NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
+                            .clickEvent(ClickEvent.runCommand("/worlds " + w))
+                            .hoverEvent(HoverEvent.showText(hover)));
+            if (!note.isEmpty()) {
+                b.append(Component.text(" " + note, NamedTextColor.GRAY));
+            }
+        }
+        return b.build();
+    }
+
+    /** Bedrock form: title, text above the buttons, one button per world (two lines: the name, then the note). */
+    static String worldsTitle(Player p) {
+        return italian(p) ? "Mondi" : "Worlds";
+    }
+
+    static String worldsContent(Player p) {
+        return italian(p) ? "Scegli un mondo. Un mondo che dorme si sveglia in circa un minuto. Il menu: /worlds"
+                : "Pick a world. A sleeping world wakes up in about a minute. The menu: /worlds";
+    }
+
+    static String worldButton(Player p, String world, boolean last, String state) {
+        String note = worldNote(italian(p), last, state);
+        return note.isEmpty() ? world : world + "\n" + note;
+    }
+
+    private static String worldNote(boolean it, boolean last, String state) {
+        String n = "asleep".equals(state) ? (it ? "dorme: lo sveglio io" : "asleep: I wake it up")
+                : "off".equals(state) ? (it ? "spento" : "off") : "";
+        if (last) {
+            String l = it ? "l'ultimo in cui eri" : "your last world";
+            n = n.isEmpty() ? l : l + ", " + n;
+        }
+        return n.isEmpty() ? "" : "(" + n + ")";
+    }
+
+    static Component worldUnknown(Player p, String name) {
+        return MM.deserialize(italian(p) ? "<red>Non c'e' un mondo <b><w></b>.</red>" : "<red>There is no world <b><w></b>.</red>",
+                Placeholder.unparsed("w", name));
+    }
+
+    static Component worldAlreadyIn(Player p, String world) {
+        return MM.deserialize(italian(p) ? "<gray>Sei gia' in <b><w></b>.</gray>" : "<gray>You are already in <b><w></b>.</gray>",
+                Placeholder.unparsed("w", world));
     }
 
     static Component wakeReady(Player p, String world, long seconds) {

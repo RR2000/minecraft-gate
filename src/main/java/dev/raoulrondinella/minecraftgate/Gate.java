@@ -127,6 +127,11 @@ final class Gate {
         return messages;
     }
 
+    /** Floodgate (Bedrock forms, links), or NONE. */
+    BedrockBridge bridge() {
+        return bridge;
+    }
+
     void onOperatorChange(BiConsumer<String, Boolean> handler) {
         this.operatorHandler = handler;
     }
