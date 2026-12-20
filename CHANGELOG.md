@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.0
+
+- **`/version` no longer says "latest" when Minecraft has a newer release.** Paper checks only its own stable
+  channel. `/version`, `/ver`, `/about`, `/icanhasbukkit` (also `bukkit:`) without arguments, in a world or in the
+  lobby, are answered by the proxy: the world's real version (its ping) and Paper's channel for it, then either "That
+  is the newest Minecraft release" or that Minecraft X is out, what Paper has of it and when the worlds move, or why a
+  pinned world stays; "You can already join with Minecraft X" for Java players when ViaVersion accepts it. English and
+  Italian. With arguments, and `/paper version`, Paper answers as before.
+- **One line in the lobby** while the worlds are behind the newest release, after the world menu, with a clickable
+  "Details: /version": once a day per player, again when the state changes.
+- Data: ferraglia's versions JSON (`tools/minecraft_versions.py`, every hour), mounted read only,
+  `MC_GATE_VERSIONS_FILE` (default `/versions/versions.json`). Without it nothing changes; older than 6 hours, no
+  claim about newer versions.
+
 ## 1.7.0
 
 - **The proxy says why it goes down.** On Velocity's `ProxyPreShutdownEvent` (after it stops accepting joins, before

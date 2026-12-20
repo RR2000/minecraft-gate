@@ -181,6 +181,132 @@ final class Messages {
                 + "scegli</gray> <white>Minecraft <v></white>", Placeholder.unparsed("v", version));
     }
 
+    // ---- /version and the lobby line about a newer Minecraft (VersionNotice)
+
+    /** Paper's channel of a version, in words: " (stable build)", " (alpha build, a test version)", "" if unknown. */
+    private static String paperBuild(boolean it, String channel) {
+        if (channel == null) {
+            return "";
+        }
+        if (VersionNotice.stable(channel)) {
+            return it ? " (build stabile)" : " (stable build)";
+        }
+        String c = channel.toLowerCase(Locale.ROOT);
+        return it ? " (build " + c + ", di prova)" : " (" + c + " build, a test version)";
+    }
+
+    /** "sbambapuncs runs Minecraft 26.3 on Paper (stable build)." */
+    static Component versionWorld(Player p, String world, String version, String channel) {
+        boolean it = italian(p);
+        return MM.deserialize(it ? "<yellow><w> gira su Minecraft <white><v></white> con Paper<c>.</yellow>"
+                        : "<yellow><w> runs Minecraft <white><v></white> on Paper<c>.</yellow>",
+                Placeholder.unparsed("w", world), Placeholder.unparsed("v", version),
+                Placeholder.unparsed("c", paperBuild(it, channel)));
+    }
+
+    static Component versionWorldUnknown(Player p, String world) {
+        return MM.deserialize(italian(p) ? "<gray>Adesso non so su che versione gira <w>.</gray>"
+                : "<gray>I do not know which version <w> runs right now.</gray>", Placeholder.unparsed("w", world));
+    }
+
+    /** In the lobby: "The worlds run Minecraft 26.3 on Paper (stable build)." */
+    static Component versionLobby(Player p, String version, String channel) {
+        boolean it = italian(p);
+        return MM.deserialize(it ? "<yellow>I mondi girano su Minecraft <white><v></white> con Paper<c>.</yellow>"
+                        : "<yellow>The worlds run Minecraft <white><v></white> on Paper<c>.</yellow>",
+                Placeholder.unparsed("v", version), Placeholder.unparsed("c", paperBuild(it, channel)));
+    }
+
+    static Component versionNewest(Player p) {
+        return mm(italian(p) ? "<green>E' l'ultima versione di Minecraft.</green>"
+                : "<green>That is the newest Minecraft release.</green>");
+    }
+
+    /** Mojang's release unknown (the file is old, or Mojang did not answer): no claim either way. */
+    static Component versionCannotCheck(Player p) {
+        return mm(italian(p) ? "<gray>Adesso non riesco a controllare se c'e' un Minecraft piu' nuovo.</gray>"
+                : "<gray>I cannot check for a newer Minecraft right now.</gray>");
+    }
+
+    /** A newer release, for a pinned world: only that it is out. */
+    static Component versionOut(Player p, String release) {
+        return MM.deserialize(italian(p) ? "<yellow>E' uscito Minecraft <white><r></white>.</yellow>"
+                : "<yellow>Minecraft <white><r></white> is out.</yellow>", Placeholder.unparsed("r", release));
+    }
+
+    /** A newer release and what Paper has of it (channel null = no build at all). */
+    static Component versionOut(Player p, String release, String channel) {
+        boolean it = italian(p);
+        String s;
+        if (channel == null) {
+            s = it ? "<yellow>E' uscito Minecraft <white><r></white>, ma Paper non ce l'ha ancora.</yellow>"
+                    : "<yellow>Minecraft <white><r></white> is out, but Paper does not have it yet.</yellow>";
+        } else if (VersionNotice.stable(channel)) {
+            s = it ? "<yellow>E' uscito Minecraft <white><r></white> e Paper ce l'ha in versione stabile.</yellow>"
+                    : "<yellow>Minecraft <white><r></white> is out and Paper has a stable build of it.</yellow>";
+        } else {
+            s = it ? "<yellow>E' uscito Minecraft <white><r></white>, ma Paper ce l'ha solo in <c> (una versione di "
+                    + "prova).</yellow>"
+                    : "<yellow>Minecraft <white><r></white> is out, but Paper has it only as <a> <c> (a test "
+                    + "build).</yellow>";
+        }
+        String c = channel == null ? "" : channel.toLowerCase(Locale.ROOT);
+        return MM.deserialize(s, Placeholder.unparsed("r", release), Placeholder.unparsed("c", c),
+                Placeholder.unparsed("a", c.matches("[aeiou].*") ? "an" : "a"));
+    }
+
+    private static String when(boolean it, VersionNotice.Move move) {
+        return switch (move) {
+            case SOON -> it ? "a breve, quando non gioca nessuno." : "soon, when nobody is playing.";
+            case WHEN_STABLE -> it ? "appena Paper la segna come stabile." : "as soon as Paper marks it stable.";
+            case WHEN_ANY_BUILD -> it ? "appena Paper ne ha una build." : "as soon as Paper has a build of it.";
+        };
+    }
+
+    /** When the worlds move: "The worlds move to it by themselves as soon as Paper marks it stable." */
+    static Component versionWhen(Player p, VersionNotice.Move move, String stayOn) {
+        boolean it = italian(p);
+        String head = stayOn == null
+                ? it ? "I mondi ci passano da soli " : "The worlds move to it by themselves "
+                : it ? "I mondi restano su <white><f></white> e ci passano da soli "
+                        : "The worlds stay on <white><f></white> and move to it by themselves ";
+        return MM.deserialize("<gray>" + head + when(it, move) + "</gray>",
+                Placeholder.unparsed("f", stayOn == null ? "" : stayOn));
+    }
+
+    /** A pinned world behind the newest release: why it stays (reason null = a generic one). */
+    static Component versionPinned(Player p, String world, String version, String reason) {
+        boolean it = italian(p);
+        String r = reason != null ? reason : it ? "la sua versione e' fissata a mano." : "its version is fixed by hand.";
+        return MM.deserialize(it ? "<gray><w> per ora resta su <white><v></white>: <r></gray>"
+                        : "<gray><w> stays on <white><v></white> for now: <r></gray>",
+                Placeholder.unparsed("w", world), Placeholder.unparsed("v", version), Placeholder.unparsed("r", r));
+    }
+
+    /** ViaVersion on the proxy accepts the newest release: a friend who updated can already join. */
+    static Component versionCanJoin(Player p, String release) {
+        return MM.deserialize(italian(p)
+                        ? "<gray>Puoi gia' entrare anche con Minecraft <white><r></white>: il server lo traduce.</gray>"
+                        : "<gray>You can already join with Minecraft <white><r></white>: the server translates it.</gray>",
+                Placeholder.unparsed("r", release));
+    }
+
+    /** The lobby line: what is out, what Paper has, where the worlds stay and when they move; /version clickable. */
+    static Component versionNotice(Player p, String release, String channel, VersionNotice.Move move, String stayOn) {
+        boolean it = italian(p);
+        Component more = Component.text(it ? "Dettagli: /version" : "Details: /version", NamedTextColor.AQUA)
+                .clickEvent(ClickEvent.runCommand("/version"))
+                .hoverEvent(HoverEvent.showText(Component.text("/version")));
+        return Component.text()
+                .append(mm("<gold><b>[Server]</b></gold> "))
+                .append(versionOut(p, release, channel))
+                .append(Component.space())
+                .append(versionWhen(p, move, stayOn))
+                .append(Component.space())
+                .append(more)
+                .build();
+    }
+
     // ---- disconnect screens (p == null: the join was refused before the client sent its locale, English)
 
     /** End of the waiting time, the request was sent from the link and waits for an approver. */

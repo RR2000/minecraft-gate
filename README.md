@@ -155,6 +155,33 @@ newer clients but never older ones. A friend who ends up on the wrong version is
   `Your game is too new / Gioco troppo nuovo` - `Launcher: pick / scegli Minecraft X`, both languages, since a ping
   carries no language.
 
+### Which Minecraft the worlds run (`/version`)
+
+Paper's own `/version` checks only Paper's stable channel: on 20/12/2026 it told players "You are running the latest
+version" on 26.3 while Minecraft 26.4.1 was out (Paper had it only as an alpha). The proxy answers instead, in the
+player's language:
+
+- **`/version`** (also `/ver`, `/about`, `/icanhasbukkit`, with or without `bukkit:`) **without arguments**, in a world
+  or in the lobby, is answered by the gate and never reaches Paper. In a world: the version it runs (its server list
+  ping, the configured one if the ping does not answer in 2 s) and Paper's channel for it; then "That is the newest
+  Minecraft release", or that Minecraft X is out, what Paper has of it (nothing, an alpha/beta, a stable build) and
+  when the worlds move (as soon as Paper marks it stable; soon, when nobody is playing, if Paper already has it
+  stable; at Paper's first build while ViaVersion does not accept the new game: ferraglia's `paper-update`); a pinned world (skyblock) says why it stays. Java
+  players whose newer game ViaVersion accepts also read "You can already join with Minecraft X". In the lobby: the
+  version of the worlds, the pinned ones that differ, the same lines.
+  `/version <plugin>` and `/paper version` still go to Paper. Waiting room and login: not touched.
+- **Arriving in the lobby** while the worlds are behind the newest release: one line, after the world menu, with a
+  clickable "Details: /version". At most once a day per player, again at once when the state changes (another
+  release, Paper's channel for it, the moment of the move).
+
+The data is the JSON that ferraglia's `tools/minecraft_versions.py` writes every hour (and at every deploy of the
+game) for the Versions page of minecraft-access, mounted read only in the proxy (`MC_GATE_VERSIONS_FILE`): Mojang's
+newest release, Paper's channels, whether ViaVersion accepts the release, and per world its configured version, its
+channel (`latest-stable` or `pinned`) and the reason of a pin in English and Italian for the players
+(`players.en`, `players.it`). Read again only when it changes. **No file, or not readable**: the command goes to Paper as
+before (one warning in the log). **Older than 6 hours, or without Mojang's release** (Mojang did not answer at the
+last run): the world's version only and "I cannot check for a newer Minecraft right now", never a claim either way.
+
 ### Restarts and deploys
 
 When the proxy stops, every player gets a disconnect screen that says why, in their language, instead of Velocity's
@@ -257,6 +284,7 @@ closed for everyone**.
 | `MC_GATE_LOGS_SECONDS` | `2` | how often: console lines to the app (container logs and events); `0` = no container logs |
 | `MC_GATE_PROXY_CONTAINER` | `minecraft-proxy` | container of the proxy, for its log in the console |
 | `MC_GATE_LOGIN_SERVER` | `login` | Velocity server of LibreLogin's limbo (no chat from there in the console) |
+| `MC_GATE_VERSIONS_FILE` | `/versions/versions.json` | the versions JSON of ferraglia (`/version`, above), read only; empty or missing = `/version` stays Paper's |
 
 Files in the plugin folder (`plugins/minecraft-gate/`): `whitelist-cache.json` (names with status, premium flag,
 the version whose password is already in LibreLogin and the operator flag already applied: never hashes) and `pending-ops.json` (operator changes
