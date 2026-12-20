@@ -108,6 +108,17 @@ public final class GatePlugin {
         // of a client newer than the proxy)
         server.getEventManager().register(this, new VersionGuide(log, gate.messages(), cfg.lobbyServer(), server::getServer,
                 com.velocitypowered.api.network.ProtocolVersion.MAXIMUM_VERSION.getMostRecentSupportedVersion()));
+        // /version from the proxy: the worlds' real version and whether a newer Minecraft is out (Paper only checks its
+        // own stable channel); one line about it on arrival in the lobby
+        String vf = cfg.versionsFile();
+        server.getEventManager().register(this, new VersionNotice(log, cfg.worlds(), cfg.lobbyServer(),
+                vf == null || vf.isBlank() ? null : Path.of(vf), gate::mayPlay,
+                world -> server.getServer(world)
+                        .map(s -> s.ping().thenApply(ping -> VersionNotice.versionIn(ping.getVersion().getName())))
+                        .orElseGet(() -> java.util.concurrent.CompletableFuture.completedFuture(null)),
+                gate.bridge()::isFloodgatePlayer, java.time.Clock.systemUTC(),
+                (task, delay) -> server.getScheduler().buildTask(this, task)
+                        .delay(delay.toMillis(), TimeUnit.MILLISECONDS).schedule()));
         // console of the panel: chat (only past the gate and the login), joins, leaves, moves, container logs
         Set<String> limbos = Set.of(cfg.waitServer(), cfg.loginServer());
         ConsoleFeed feed = new ConsoleFeed(log, ConsoleFeed::safeSource, p -> gate.mayPlay(p)
