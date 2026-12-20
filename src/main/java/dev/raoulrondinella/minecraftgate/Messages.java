@@ -283,27 +283,58 @@ final class Messages {
                 Placeholder.unparsed("w", world), Placeholder.unparsed("v", version), Placeholder.unparsed("r", r));
     }
 
-    /** ViaVersion on the proxy accepts the newest release: a friend who updated can already join. */
-    static Component versionCanJoin(Player p, String release) {
+    /** Which game to play with while the worlds wait for the move. */
+    static Component versionPlayWith(Player p, String version) {
         return MM.deserialize(italian(p)
-                        ? "<gray>Puoi gia' entrare anche con Minecraft <white><r></white>: il server lo traduce.</gray>"
-                        : "<gray>You can already join with Minecraft <white><r></white>: the server translates it.</gray>",
-                Placeholder.unparsed("r", release));
+                        ? "<gray>Fino ad allora gioca con Minecraft <white><v></white>: quando i mondi passano te lo dice la "
+                        + "lobby.</gray>"
+                        : "<gray>Play with Minecraft <white><v></white> until then: the lobby tells you when the worlds "
+                        + "move.</gray>",
+                Placeholder.unparsed("v", version));
     }
 
-    /** The lobby line: what is out, what Paper has, where the worlds stay and when they move; /version clickable. */
-    static Component versionNotice(Player p, String release, String channel, VersionNotice.Move move, String stayOn) {
+    /**
+     * The worlds moved and the player's game is older: update it.
+     * @param latest the worlds are on the newest release, so "the latest release" of the launcher is the right one
+     */
+    static Component versionUpdate(Player p, String worlds, String client, boolean latest) {
         boolean it = italian(p);
-        Component more = Component.text(it ? "Dettagli: /version" : "Details: /version", NamedTextColor.AQUA)
-                .clickEvent(ClickEvent.runCommand("/version"))
-                .hoverEvent(HoverEvent.showText(Component.text("/version")));
-        return Component.text()
-                .append(mm("<gold><b>[Server]</b></gold> "))
+        String how = latest ? it ? "l'ultima versione" : "the latest release"
+                : it ? "Installazioni, Nuova installazione, versione " + worlds
+                        : "Installations, New installation, version " + worlds;
+        return MM.deserialize(it
+                        ? "<yellow>I mondi ora sono su Minecraft <white><f></white> e il tuo gioco e' su <c>: aggiornalo a "
+                        + "<f> per giocare</yellow> <gray>(Minecraft Launcher: <how>).</gray>"
+                        : "<yellow>The worlds are now on Minecraft <white><f></white> and your game is on <c>: update it to "
+                        + "<f> to play</yellow> <gray>(Minecraft Launcher: <how>).</gray>",
+                Placeholder.unparsed("f", worlds), Placeholder.unparsed("c", client), Placeholder.unparsed("how", how));
+    }
+
+    private static Component server() {
+        return mm("<gold><b>[Server]</b></gold> ");
+    }
+
+    /** The lobby line after a move, for a game older than the worlds. */
+    static Component versionUpdateNotice(Player p, String worlds, String client, boolean latest) {
+        return Component.text().append(server()).append(versionUpdate(p, worlds, client, latest)).build();
+    }
+
+    /**
+     * The lobby line while the worlds are behind: what is out, what Paper has, where the worlds stay and when they
+     * move, which game to play with (Java only), and where to read more. Plain text, no click: see VersionNotice.
+     */
+    static Component versionNotice(Player p, String release, String channel, VersionNotice.Move move, String stayOn,
+                                   boolean java) {
+        var b = Component.text()
+                .append(server())
                 .append(versionOut(p, release, channel))
                 .append(Component.space())
-                .append(versionWhen(p, move, stayOn))
-                .append(Component.space())
-                .append(more)
+                .append(versionWhen(p, move, stayOn));
+        if (java) {
+            b.append(Component.space()).append(versionPlayWith(p, stayOn));
+        }
+        return b.append(Component.space())
+                .append(mm(italian(p) ? "<gray>Dettagli: /version</gray>" : "<gray>Details: /version</gray>"))
                 .build();
     }
 

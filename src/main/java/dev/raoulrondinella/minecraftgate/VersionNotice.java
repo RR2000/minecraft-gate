@@ -49,8 +49,10 @@ import java.util.regex.Pattern;
  *   (its server list ping, else the configured one) and Paper's channel for it; then either "the newest release",
  *   or that Minecraft X is out, what Paper has of it and when the worlds move, or, for a pinned world, why it stays.
  *   With arguments ({@code /version BentoBox}) the command goes to the world as before; {@code /paper version} too.</li>
- *   <li>On arrival in the lobby, when the worlds are behind the newest Minecraft release: one chat line, once a day per
- *   player and per state (another release, or Paper's channel for it changes).</li>
+ *   <li>On arrival in the lobby, one chat line, once a day per player and per state: when the worlds are behind the
+ *   newest Minecraft release, which version to play with until they move; when the player's Java game is older than
+ *   the worlds (they moved), to update it. No clickable parts: on 19/12/2026 a 26.4 client through ViaVersion was
+ *   disconnected seconds after reaching the lobby, cause not known; plain text is the safest.</li>
  * </ul>
  * The data: the JSON of ferraglia's {@code tools/minecraft_versions.py} (the Versions page of minecraft-access), written
  * every hour on the host and mounted read only ({@code MC_GATE_VERSIONS_FILE}). Missing or unreadable: the command
@@ -86,7 +88,7 @@ final class VersionNotice {
     }
 
     /** What the file says. paper: version -> channel of its newest build (STABLE, ALPHA, ...). */
-    record Status(Instant generated, String release, Map<String, String> paper, boolean viaOn, Boolean viaAccepts,
+    record Status(Instant generated, String release, Map<String, String> paper, Boolean viaAccepts,
                   Map<String, World> worlds) {
         String channel(String version) {
             return version == null ? null : paper.get(version);
@@ -164,8 +166,6 @@ final class VersionNotice {
             paper.putIfAbsent(stable, "STABLE");
         }
         JsonObject via = obj(o, "viaversion");
-        boolean viaOn = via != null && via.has("enabled") && via.get("enabled").isJsonPrimitive()
-                && via.get("enabled").getAsBoolean();
         Boolean viaAccepts = via != null && via.has("release_supported") && via.get("release_supported").isJsonPrimitive()
                 ? via.get("release_supported").getAsBoolean() : null;
         Map<String, World> ws = new LinkedHashMap<>();
@@ -184,7 +184,7 @@ final class VersionNotice {
                         str(players, "en"), str(players, "it")));
             }
         }
-        return new Status(generated, release, Map.copyOf(paper), viaOn, viaAccepts, ws);
+        return new Status(generated, release, Map.copyOf(paper), viaAccepts, ws);
     }
 
     private static JsonObject obj(JsonObject o, String key) {
@@ -282,8 +282,11 @@ final class VersionNotice {
         return r != null ? r : w.reason();
     }
 
-    /** The answer to /version in a world. */
-    static Component worldAnswer(Player p, String world, String runningVersion, Status s, Instant now, boolean java) {
+    /**
+     * The answer to /version in a world.
+     * @param client the player's Java version as the proxy sees it; null for Bedrock (or unknown): no advice about it
+     */
+    static Component worldAnswer(Player p, String world, String runningVersion, Status s, Instant now, String client) {
         World w = s.worlds().get(world);
         String v = valid(runningVersion) ? runningVersion : w != null && valid(w.configured()) ? w.configured() : null;
         List<Component> lines = new ArrayList<>();
@@ -300,18 +303,19 @@ final class VersionNotice {
         } else if (w != null && w.pinned()) {
             lines.add(Messages.versionOut(p, r));
             lines.add(Messages.versionPinned(p, world, v, reason(p, w)));
-            canJoin(p, s, r, java, lines);
         } else {
             String rc = s.channel(r);
             lines.add(Messages.versionOut(p, r, rc));
             lines.add(Messages.versionWhen(p, move(rc, s.viaAccepts()), null));
-            canJoin(p, s, r, java, lines);
+            if (client != null) {
+                lines.add(Messages.versionPlayWith(p, v));
+            }
         }
         return join(lines);
     }
 
     /** The answer to /version in the lobby: the version of the worlds, and the pinned ones that differ. */
-    static Component lobbyAnswer(Player p, Status s, List<String> worlds, Instant now, boolean java) {
+    static Component lobbyAnswer(Player p, Status s, List<String> worlds, Instant now, String client) {
         String f = followers(s, worlds);
         Map<String, String> pinned = new LinkedHashMap<>();
         for (String w : worlds) {
@@ -329,56 +333,78 @@ final class VersionNotice {
                 lines.add(Messages.versionWorld(p, w, v, s.channel(v)));
             }
         });
+        boolean outdated = f != null && valid(client) && older(client, f);
         String r = s.release(now);
         if (!valid(r)) {
             lines.add(Messages.versionCannotCheck(p));
+            if (outdated) {
+                lines.add(Messages.versionUpdate(p, f, client, false));
+            }
             return join(lines);
         }
-        boolean behind = false;
-        if (f != null && older(f, r)) {
+        boolean followersBehind = f != null && older(f, r);
+        if (followersBehind) {
             String rc = s.channel(r);
             lines.add(Messages.versionOut(p, r, rc));
             lines.add(Messages.versionWhen(p, move(rc, s.viaAccepts()), null));
-            behind = true;
         } else if (f != null) {
             lines.add(Messages.versionNewest(p));
         }
+        boolean said = followersBehind;
         for (Map.Entry<String, String> e : pinned.entrySet()) {
             if (older(e.getValue(), r)) {
-                if (!behind && f == null) {
+                if (!said && f == null) {
                     lines.add(Messages.versionOut(p, r));
+                    said = true;
                 }
                 lines.add(Messages.versionPinned(p, e.getKey(), e.getValue(), reason(p, s.worlds().get(e.getKey()))));
-                behind = true;
             }
         }
-        if (behind) {
-            canJoin(p, s, r, java, lines);
+        if (outdated) {
+            lines.add(Messages.versionUpdate(p, f, client, f.equals(r)));
+        } else if (followersBehind && client != null) {
+            lines.add(Messages.versionPlayWith(p, f));
         }
         return join(lines);
     }
 
-    /** The lobby line, null when the worlds are on the newest release (or it is not known). */
-    static Component lobbyNotice(Player p, Status s, List<String> worlds, Instant now) {
+    /**
+     * The lobby line, null when there is nothing to tell: a Java game older than the worlds (they moved: update it),
+     * else the worlds behind the newest release (which version to play with until they move).
+     */
+    static Component lobbyNotice(Player p, Status s, List<String> worlds, Instant now, String client) {
         String f = followers(s, worlds);
+        if (f == null) {
+            return null;
+        }
         String r = s.release(now);
-        if (f == null || !valid(r) || !older(f, r)) {
+        if (valid(client) && older(client, f)) {
+            return Messages.versionUpdateNotice(p, f, client, f.equals(r));
+        }
+        if (!valid(r) || !older(f, r)) {
             return null;
         }
         String rc = s.channel(r);
-        return Messages.versionNotice(p, r, rc, move(rc, s.viaAccepts()), f);
+        return Messages.versionNotice(p, r, rc, move(rc, s.viaAccepts()), f, client != null);
     }
 
-    /** What makes the lobby line different: shown again when it changes. */
-    static String noticeKey(Status s, Instant now) {
-        String r = s.release(now);
-        return r + "|" + s.channel(r) + "|" + move(s.channel(r), s.viaAccepts());
-    }
-
-    private static void canJoin(Player p, Status s, String r, boolean java, List<Component> lines) {
-        if (java && s.viaOn() && Boolean.TRUE.equals(s.viaAccepts())) {
-            lines.add(Messages.versionCanJoin(p, r));
+    /** What makes the lobby line different for this player: shown again at once when it changes. */
+    static String noticeKey(Status s, List<String> worlds, Instant now, String client) {
+        String f = followers(s, worlds);
+        if (valid(client) && f != null && older(client, f)) {
+            return "update|" + f + "|" + client;
         }
+        String r = s.release(now);
+        return "behind|" + f + "|" + r + "|" + s.channel(r) + "|" + move(s.channel(r), s.viaAccepts());
+    }
+
+    /** The player's Java version as the proxy sees it; null for Bedrock players or when it is not known. */
+    private String client(Player p) {
+        if (bedrock.test(p.getUniqueId())) {
+            return null;
+        }
+        var v = p.getProtocolVersion();
+        return v == null || v.isUnknown() ? null : versionIn(v.getMostRecentSupportedVersion());
     }
 
     private static Component join(List<Component> lines) {
@@ -417,9 +443,9 @@ final class VersionNotice {
             return;     // no data: Paper answers as before
         }
         e.setResult(CommandExecuteEvent.CommandResult.denied());
-        boolean java = !bedrock.test(p.getUniqueId());
+        String client = client(p);
         if (!inWorld) {
-            p.sendMessage(lobbyAnswer(p, s, worlds, clock.instant(), java));
+            p.sendMessage(lobbyAnswer(p, s, worlds, clock.instant(), client));
             return;
         }
         CompletableFuture<String> v;
@@ -430,7 +456,7 @@ final class VersionNotice {
         }
         v.completeOnTimeout(null, PING_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
                 .exceptionally(x -> null)
-                .thenAccept(rv -> p.sendMessage(worldAnswer(p, at, rv, s, clock.instant(), java)));
+                .thenAccept(rv -> p.sendMessage(worldAnswer(p, at, rv, s, clock.instant(), client)));
     }
 
     @Subscribe
@@ -453,11 +479,12 @@ final class VersionNotice {
             return;
         }
         Instant now = clock.instant();
-        Component c = lobbyNotice(p, s, worlds, now);
+        String client = client(p);
+        Component c = lobbyNotice(p, s, worlds, now, client);
         if (c == null) {
             return;
         }
-        String key = noticeKey(s, now);
+        String key = noticeKey(s, worlds, now, client);
         seen.values().removeIf(x -> x.at().isBefore(now.minus(NOTICE_EVERY)));
         Seen before = seen.get(p.getUniqueId());
         if (before != null && before.key().equals(key)) {

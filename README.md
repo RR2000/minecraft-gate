@@ -158,21 +158,26 @@ newer clients but never older ones. A friend who ends up on the wrong version is
 ### Which Minecraft the worlds run (`/version`)
 
 Paper's own `/version` checks only Paper's stable channel: on 20/12/2026 it told players "You are running the latest
-version" on 26.3 while Minecraft 26.4.1 was out (Paper had it only as an alpha). The proxy answers instead, in the
-player's language:
+version" on 26.3 while Minecraft 26.4.1 was out (Paper had it only as an alpha). Friends keep their game on the
+worlds' version on purpose and want to know which version to use and when to switch. The proxy tells them, in their
+language:
 
 - **`/version`** (also `/ver`, `/about`, `/icanhasbukkit`, with or without `bukkit:`) **without arguments**, in a world
   or in the lobby, is answered by the gate and never reaches Paper. In a world: the version it runs (its server list
   ping, the configured one if the ping does not answer in 2 s) and Paper's channel for it; then "That is the newest
-  Minecraft release", or that Minecraft X is out, what Paper has of it (nothing, an alpha/beta, a stable build) and
-  when the worlds move (as soon as Paper marks it stable; soon, when nobody is playing, if Paper already has it
-  stable; at Paper's first build while ViaVersion does not accept the new game: ferraglia's `paper-update`); a pinned world (skyblock) says why it stays. Java
-  players whose newer game ViaVersion accepts also read "You can already join with Minecraft X". In the lobby: the
-  version of the worlds, the pinned ones that differ, the same lines.
+  Minecraft release", or that Minecraft X is out, what Paper has of it (nothing, an alpha/beta, a stable build), when
+  the worlds move (as soon as Paper marks it stable; soon, when nobody is playing, if Paper already has it stable; at
+  Paper's first build while ViaVersion does not accept the new game: ferraglia's `paper-update`) and, for Java players,
+  "Play with Minecraft <worlds' version> until then: the lobby tells you when the worlds move". A pinned world
+  (skyblock) says why it stays. In the lobby: the version of the worlds, the pinned ones that differ, the same lines.
   `/version <plugin>` and `/paper version` still go to Paper. Waiting room and login: not touched.
-- **Arriving in the lobby** while the worlds are behind the newest release: one line, after the world menu, with a
-  clickable "Details: /version". At most once a day per player, again at once when the state changes (another
-  release, Paper's channel for it, the moment of the move).
+- **Arriving in the lobby**, one line after the world menu, at most once a day per player and again at once when the
+  state changes: while the worlds are behind the newest release, what is out, when the worlds move and which version
+  to play with until then; once they moved, to a Java game older than the worlds (as the proxy sees it), "The worlds
+  are now on Minecraft X and your game is on Y: update it to X to play". Nothing when there is nothing to tell.
+- Never "you can already join with the new version": ViaVersion lists 26.4 and 26.4.1, but on 19/12/2026 a friend's
+  26.4 client was disconnected a few seconds after reaching the lobby, five times, and the cause is not known. For the
+  same reason these texts have no clickable parts (the world menu, which does, arrived that same day).
 
 The data is the JSON that ferraglia's `tools/minecraft_versions.py` writes every hour (and at every deploy of the
 game) for the Versions page of minecraft-access, mounted read only in the proxy (`MC_GATE_VERSIONS_FILE`): Mojang's

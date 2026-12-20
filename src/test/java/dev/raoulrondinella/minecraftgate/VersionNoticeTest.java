@@ -1,11 +1,11 @@
 package dev.raoulrondinella.minecraftgate;
 
 import com.velocitypowered.api.event.command.CommandExecuteEvent;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.server.ServerInfo;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -91,6 +91,7 @@ class VersionNoticeTest {
         final UUID id = UUID.randomUUID();
         final List<Component> chat = new ArrayList<>();
         String at;
+        ProtocolVersion version = ProtocolVersion.MINECRAFT_26_3;
         final Player player;
 
         Fake(Locale locale, String at) {
@@ -100,6 +101,7 @@ class VersionNoticeTest {
                         case "getEffectiveLocale" -> locale;
                         case "getUniqueId" -> id;
                         case "isActive" -> true;
+                        case "getProtocolVersion" -> version;
                         case "getCurrentServer" -> Optional.ofNullable(this.at == null ? null : on(this.at));
                         case "sendMessage" -> {
                             chat.add((Component) args[0]);
@@ -121,8 +123,17 @@ class VersionNoticeTest {
         return VersionNotice.parse(TODAY);
     }
 
-    private static String world(Locale l, String world, String running, VersionNotice.Status s, boolean java) {
-        return plain(VersionNotice.worldAnswer(new Fake(l, world).player, world, running, s, NOW, java));
+    /** client: the player's Java version, null for a Bedrock player. */
+    private static String world(Locale l, String world, String running, VersionNotice.Status s, String client) {
+        return plain(VersionNotice.worldAnswer(new Fake(l, world).player, world, running, s, NOW, client));
+    }
+
+    private static String lobby(Locale l, VersionNotice.Status s, String client) {
+        return plain(VersionNotice.lobbyAnswer(new Fake(l, "lobby").player, s, WORLDS, NOW, client));
+    }
+
+    private static String notice(Locale l, VersionNotice.Status s, String client) {
+        return plain(VersionNotice.lobbyNotice(new Fake(l, "lobby").player, s, WORLDS, NOW, client));
     }
 
     // ------------------------------------------------------------------------------------------- what players read
@@ -133,8 +144,8 @@ class VersionNoticeTest {
                 sbambapuncs runs Minecraft 26.3 on Paper (stable build).
                 Minecraft 26.4.1 is out, but Paper has it only as an alpha (a test build).
                 The worlds move to it by themselves as soon as Paper marks it stable.
-                You can already join with Minecraft 26.4.1: the server translates it.""",
-                world(Locale.US, "sbambapuncs", "26.3", today(), true));
+                Play with Minecraft 26.3 until then: the lobby tells you when the worlds move.""",
+                world(Locale.US, "sbambapuncs", "26.3", today(), "26.3"));
     }
 
     @Test
@@ -143,16 +154,26 @@ class VersionNoticeTest {
                 sbambapuncs gira su Minecraft 26.3 con Paper (build stabile).
                 E' uscito Minecraft 26.4.1, ma Paper ce l'ha solo in alpha (una versione di prova).
                 I mondi ci passano da soli appena Paper la segna come stabile.
-                Puoi gia' entrare anche con Minecraft 26.4.1: il server lo traduce.""",
-                world(Locale.ITALY, "sbambapuncs", "26.3", today(), true));
+                Fino ad allora gioca con Minecraft 26.3: quando i mondi passano te lo dice la lobby.""",
+                world(Locale.ITALY, "sbambapuncs", "26.3", today(), "26.3"));
     }
 
     @Test
-    void neverTheWordLatest() {
+    void neverLatestAndNeverToUpdateWhileTheWorldsWait() {
         for (Locale l : List.of(Locale.US, Locale.ITALY)) {
-            for (String w : WORLDS) {
-                String s = world(l, w, null, today(), true).toLowerCase(Locale.ROOT);
-                assertFalse(s.contains("latest") || s.contains("newest") || s.contains("ultima"), s);
+            for (String client : java.util.Arrays.asList("26.3", null)) {
+                List<String> all = new ArrayList<>();
+                for (String w : WORLDS) {
+                    all.add(world(l, w, null, today(), client));
+                }
+                all.add(lobby(l, today(), client));
+                all.add(notice(l, today(), client));
+                for (String s : all) {
+                    String x = s.toLowerCase(Locale.ROOT);
+                    assertFalse(x.contains("latest") || x.contains("newest") || x.contains("ultima"), s);
+                    assertFalse(x.contains("update it") || x.contains("aggiornalo") || x.contains("already join")
+                            || x.contains("gia' entrare"), s);
+                }
             }
         }
     }
@@ -162,46 +183,91 @@ class VersionNoticeTest {
         assertEquals("""
                 skyblock runs Minecraft 26.3 on Paper (stable build).
                 Minecraft 26.4.1 is out.
-                skyblock stays on 26.3 for now: its plugins (BentoBox and its addons) do not support a newer Paper yet.
-                You can already join with Minecraft 26.4.1: the server translates it.""",
-                world(Locale.US, "skyblock", "26.3", today(), true));
+                skyblock stays on 26.3 for now: its plugins (BentoBox and its addons) do not support a newer Paper yet.""",
+                world(Locale.US, "skyblock", "26.3", today(), "26.3"));
         assertEquals("""
                 skyblock gira su Minecraft 26.3 con Paper (build stabile).
                 E' uscito Minecraft 26.4.1.
                 skyblock per ora resta su 26.3: i suoi plugin (BentoBox e i suoi addon) non supportano ancora un Paper piu' nuovo.""",
-                world(Locale.ITALY, "skyblock", "26.3", today(), false), "Bedrock: no line about the Java version");
+                world(Locale.ITALY, "skyblock", "26.3", today(), null));
     }
 
     @Test
     void theLobbyTellsAboutAllTheWorlds() {
-        Fake en = new Fake(Locale.US, "lobby");
         assertEquals("""
                 The worlds run Minecraft 26.3 on Paper (stable build).
                 Minecraft 26.4.1 is out, but Paper has it only as an alpha (a test build).
                 The worlds move to it by themselves as soon as Paper marks it stable.
                 skyblock stays on 26.3 for now: its plugins (BentoBox and its addons) do not support a newer Paper yet.
-                You can already join with Minecraft 26.4.1: the server translates it.""",
-                plain(VersionNotice.lobbyAnswer(en.player, today(), WORLDS, NOW, true)));
+                Play with Minecraft 26.3 until then: the lobby tells you when the worlds move.""",
+                lobby(Locale.US, today(), "26.3"));
+        assertFalse(lobby(Locale.US, today(), null).contains("Play with"), "Bedrock: no advice about the Java game");
     }
 
     @Test
-    void onTheNewestReleaseItSaysSoAndSkyblockStillExplains() {
-        VersionNotice.Status s = VersionNotice.parse(json("2026-12-20T10:23:04+00:00", "26.4.1", "26.4.1", "STABLE",
-                "26.4.1", true, "26.4.1", "26.3"));
-        assertEquals("""
-                sbambapuncs runs Minecraft 26.4.1 on Paper (stable build).
-                That is the newest Minecraft release.""", world(Locale.US, "sbambapuncs", "26.4.1", s, true));
-        assertEquals("""
-                sbambapuncs gira su Minecraft 26.4.1 con Paper (build stabile).
-                E' l'ultima versione di Minecraft.""", world(Locale.ITALY, "sbambapuncs", null, s, true));
+    void theLobbyLineToday() {
+        assertEquals("[Server] Minecraft 26.4.1 is out, but Paper has it only as an alpha (a test build). The worlds "
+                + "stay on 26.3 and move to it by themselves as soon as Paper marks it stable. Play with Minecraft 26.3 "
+                + "until then: the lobby tells you when the worlds move. Details: /version", notice(Locale.US, today(), "26.3"));
+        assertEquals("[Server] E' uscito Minecraft 26.4.1, ma Paper ce l'ha solo in alpha (una versione di prova). I "
+                        + "mondi restano su 26.3 e ci passano da soli appena Paper la segna come stabile. Fino ad allora gioca "
+                        + "con Minecraft 26.3: quando i mondi passano te lo dice la lobby. Dettagli: /version",
+                notice(Locale.ITALY, today(), "26.3"));
+        assertEquals("[Server] Minecraft 26.4.1 is out, but Paper has it only as an alpha (a test build). The worlds "
+                + "stay on 26.3 and move to it by themselves as soon as Paper marks it stable. Details: /version",
+                notice(Locale.US, today(), null), "Bedrock: no advice about the Java game");
+        Component c = VersionNotice.lobbyNotice(new Fake(Locale.US, "lobby").player, today(), WORLDS, NOW, "26.3");
+        assertTrue(noClicks(c), "plain text: no click or hover anywhere");
+    }
+
+    private static boolean noClicks(Component c) {
+        return c.clickEvent() == null && c.hoverEvent() == null && c.children().stream().allMatch(VersionNoticeTest::noClicks);
+    }
+
+    /** The worlds moved to 26.4.1 (stable), skyblock stays on 26.3. */
+    private static VersionNotice.Status moved() {
+        return VersionNotice.parse(json("2026-12-20T10:23:04+00:00", "26.4.1", "26.4.1", "STABLE", "26.4.1", true,
+                "26.4.1", "26.3"));
+    }
+
+    @Test
+    void afterTheMoveAnOlderGameIsToldToUpdate() {
+        assertEquals("[Server] The worlds are now on Minecraft 26.4.1 and your game is on 26.3: update it to 26.4.1 to "
+                + "play (Minecraft Launcher: the latest release).", notice(Locale.US, moved(), "26.3"));
+        assertEquals("[Server] I mondi ora sono su Minecraft 26.4.1 e il tuo gioco e' su 26.3: aggiornalo a 26.4.1 per "
+                + "giocare (Minecraft Launcher: l'ultima versione).", notice(Locale.ITALY, moved(), "26.3"));
+        assertNull(VersionNotice.lobbyNotice(null, moved(), WORLDS, NOW, "26.4.1"), "the right game: nothing to tell");
+        assertNull(VersionNotice.lobbyNotice(null, moved(), WORLDS, NOW, null), "Bedrock: nothing about Java");
         assertEquals("""
                 The worlds run Minecraft 26.4.1 on Paper (stable build).
                 skyblock runs Minecraft 26.3 on Paper.
                 That is the newest Minecraft release.
                 skyblock stays on 26.3 for now: its plugins (BentoBox and its addons) do not support a newer Paper yet.
-                You can already join with Minecraft 26.4.1: the server translates it.""",
-                plain(VersionNotice.lobbyAnswer(new Fake(Locale.US, "lobby").player, s, WORLDS, NOW, true)));
-        assertNull(VersionNotice.lobbyNotice(new Fake(Locale.US, "lobby").player, s, WORLDS, NOW), "nothing to tell");
+                The worlds are now on Minecraft 26.4.1 and your game is on 26.3: update it to 26.4.1 to play (Minecraft Launcher: the latest release).""",
+                lobby(Locale.US, moved(), "26.3"));
+        // moved to 26.4.1 while Mojang is already on 26.5: the launcher's latest release would be the wrong one
+        VersionNotice.Status ahead = VersionNotice.parse(json("2026-12-20T10:23:04+00:00", "26.5", "26.4.1", "STABLE",
+                "26.4.1", true, "26.4.1", "26.3"));
+        assertTrue(notice(Locale.US, ahead, "26.3").endsWith(
+                "update it to 26.4.1 to play (Minecraft Launcher: Installations, New installation, version 26.4.1)."));
+        assertTrue(notice(Locale.ITALY, ahead, "26.3").endsWith(
+                "(Minecraft Launcher: Installazioni, Nuova installazione, versione 26.4.1)."));
+    }
+
+    @Test
+    void onTheNewestReleaseItSaysSo() {
+        assertEquals("""
+                sbambapuncs runs Minecraft 26.4.1 on Paper (stable build).
+                That is the newest Minecraft release.""", world(Locale.US, "sbambapuncs", "26.4.1", moved(), "26.4.1"));
+        assertEquals("""
+                sbambapuncs gira su Minecraft 26.4.1 con Paper (build stabile).
+                E' l'ultima versione di Minecraft.""", world(Locale.ITALY, "sbambapuncs", null, moved(), "26.4.1"));
+        assertEquals("""
+                The worlds run Minecraft 26.4.1 on Paper (stable build).
+                skyblock runs Minecraft 26.3 on Paper.
+                That is the newest Minecraft release.
+                skyblock stays on 26.3 for now: its plugins (BentoBox and its addons) do not support a newer Paper yet.""",
+                lobby(Locale.US, moved(), "26.4.1"));
     }
 
     @Test
@@ -212,8 +278,8 @@ class VersionNoticeTest {
                 val-di-susa runs Minecraft 26.3 on Paper.
                 Minecraft 26.4.1 is out and Paper has a stable build of it.
                 The worlds move to it by themselves soon, when nobody is playing.""",
-                world(Locale.US, "val-di-susa", "26.3", s, false));
-        assertTrue(world(Locale.ITALY, "val-di-susa", "26.3", s, false)
+                world(Locale.US, "val-di-susa", "26.3", s, null));
+        assertTrue(world(Locale.ITALY, "val-di-susa", "26.3", s, null)
                 .contains("E' uscito Minecraft 26.4.1 e Paper ce l'ha in versione stabile.\n"
                         + "I mondi ci passano da soli a breve, quando non gioca nessuno."));
     }
@@ -222,10 +288,10 @@ class VersionNoticeTest {
     void noPaperBuildAtAll() {
         VersionNotice.Status s = VersionNotice.parse(json("2026-12-20T10:23:04+00:00", "26.5", "26.4.1", "ALPHA",
                 "26.3", true, "26.3", "26.3"));
-        assertTrue(world(Locale.US, "tbilisi", "26.3", s, true).contains(
+        assertTrue(world(Locale.US, "tbilisi", "26.3", s, null).contains(
                 "Minecraft 26.5 is out, but Paper does not have it yet.\n"
                         + "The worlds move to it by themselves as soon as Paper marks it stable."));
-        assertTrue(world(Locale.ITALY, "tbilisi", "26.3", s, true).contains(
+        assertTrue(world(Locale.ITALY, "tbilisi", "26.3", s, null).contains(
                 "E' uscito Minecraft 26.5, ma Paper non ce l'ha ancora.\n"
                         + "I mondi ci passano da soli appena Paper la segna come stabile."));
     }
@@ -241,10 +307,9 @@ class VersionNoticeTest {
         assertEquals(VersionNotice.Move.WHEN_ANY_BUILD, VersionNotice.move(null, false));
         VersionNotice.Status s = VersionNotice.parse(json("2026-12-20T10:23:04+00:00", "26.5", "26.4.1", "ALPHA",
                 "26.3", false, "26.3", "26.3"));
-        String en = world(Locale.US, "sbambapuncs", "26.3", s, true);
+        String en = world(Locale.US, "sbambapuncs", "26.3", s, null);
         assertTrue(en.endsWith("The worlds move to it by themselves as soon as Paper has a build of it."), en);
-        assertFalse(en.contains("You can already join"), "ViaVersion does not accept it");
-        assertTrue(world(Locale.ITALY, "sbambapuncs", "26.3", s, true)
+        assertTrue(world(Locale.ITALY, "sbambapuncs", "26.3", s, null)
                 .endsWith("I mondi ci passano da soli appena Paper ne ha una build."));
     }
 
@@ -254,44 +319,31 @@ class VersionNoticeTest {
                 "26.3", true, "26.3", "26.3"));
         assertEquals("""
                 sbambapuncs runs Minecraft 26.3 on Paper (stable build).
-                I cannot check for a newer Minecraft right now.""", world(Locale.US, "sbambapuncs", "26.3", s, true));
-        assertTrue(world(Locale.ITALY, "sbambapuncs", "26.3", s, true)
+                I cannot check for a newer Minecraft right now.""", world(Locale.US, "sbambapuncs", "26.3", s, "26.3"));
+        assertTrue(world(Locale.ITALY, "sbambapuncs", "26.3", s, "26.3")
                 .endsWith("Adesso non riesco a controllare se c'e' un Minecraft piu' nuovo."));
-        assertNull(VersionNotice.lobbyNotice(null, s, WORLDS, NOW));
+        assertNull(VersionNotice.lobbyNotice(null, s, WORLDS, NOW, "26.3"));
         // Mojang did not answer at the last run: no release in the file
         VersionNotice.Status none = VersionNotice.parse("""
                 {"generated_at": "2026-12-20T10:23:04+00:00", "mojang": {}, "paper": {}, "viaversion": {},
                  "worlds": [{"name": "sbambapuncs", "configured": "26.3", "channel": "latest-stable"}]}""");
         assertEquals("""
                 sbambapuncs runs Minecraft 26.3 on Paper.
-                I cannot check for a newer Minecraft right now.""", world(Locale.US, "sbambapuncs", null, none, true));
+                I cannot check for a newer Minecraft right now.""", world(Locale.US, "sbambapuncs", null, none, "26.3"));
     }
 
     @Test
     void theRunningVersionWinsOverTheConfiguredOne() {
         // a world awake during a move keeps its old Paper until it sleeps: its ping tells
-        assertTrue(world(Locale.US, "sbambapuncs", "26.2", today(), true)
+        assertTrue(world(Locale.US, "sbambapuncs", "26.2", today(), null)
                 .startsWith("sbambapuncs runs Minecraft 26.2 on Paper.\n"));
-        assertTrue(world(Locale.US, "sbambapuncs", "not a version", today(), true)
+        assertTrue(world(Locale.US, "sbambapuncs", "not a version", today(), null)
                 .startsWith("sbambapuncs runs Minecraft 26.3 on Paper (stable build).\n"));
-        assertEquals("I do not know which version gone runs right now.", world(Locale.US, "gone", null, today(), true));
+        assertEquals("I do not know which version gone runs right now.", world(Locale.US, "gone", null, today(), null));
         assertEquals("26.3", VersionNotice.versionIn("Paper 26.3"));
         assertEquals("26.4.1", VersionNotice.versionIn("Paper 26.4.1"));
         assertNull(VersionNotice.versionIn("Paper"));
         assertNull(VersionNotice.versionIn(null));
-    }
-
-    @Test
-    void theLobbyLine() {
-        Fake en = new Fake(Locale.US, "lobby");
-        Component c = VersionNotice.lobbyNotice(en.player, today(), WORLDS, NOW);
-        assertEquals("[Server] Minecraft 26.4.1 is out, but Paper has it only as an alpha (a test build). The worlds "
-                + "stay on 26.3 and move to it by themselves as soon as Paper marks it stable. Details: /version", plain(c));
-        assertEquals("[Server] E' uscito Minecraft 26.4.1, ma Paper ce l'ha solo in alpha (una versione di prova). I "
-                        + "mondi restano su 26.3 e ci passano da soli appena Paper la segna come stabile. Dettagli: /version",
-                plain(VersionNotice.lobbyNotice(new Fake(Locale.ITALY, "lobby").player, today(), WORLDS, NOW)));
-        Component last = c.children().getLast();
-        assertEquals(ClickEvent.runCommand("/version"), last.clickEvent());
     }
 
     // ------------------------------------------------------------------------------------------- commands and events
@@ -448,13 +500,22 @@ class VersionNoticeTest {
         Files.setLastModifiedTime(f, FileTime.from(NOW.plus(Duration.ofHours(48))));
         arrive.run();
         assertEquals(3, p.chat.size(), "a day later, again");
-        // the worlds moved: nothing to tell
+        // the worlds moved: a 26.3 game is told at once to update, once
         Files.writeString(f, json("2026-12-22T11:23:04+00:00", "26.4.1", "26.4.1", "STABLE", "26.4.1", true, "26.4.1",
                 "26.3"), StandardCharsets.UTF_8);
         Files.setLastModifiedTime(f, FileTime.from(NOW.plus(Duration.ofHours(49))));
         clockNow.set(NOW.plus(Duration.ofHours(49)));
         arrive.run();
-        assertEquals(3, p.chat.size());
+        assertEquals(4, p.chat.size());
+        assertTrue(p.lines().getLast().startsWith("[Server] The worlds are now on Minecraft 26.4.1 and your game is on 26.3"));
+        arrive.run();
+        assertEquals(4, p.chat.size());
+        // a Bedrock player (no Java version): nothing to tell once the worlds moved
+        VersionNotice b = new VersionNotice(NOPLogger.NOP_LOGGER, WORLDS, "lobby", f, x -> true, w -> null, id -> true,
+                Clock.fixed(NOW.plus(Duration.ofHours(49)), ZoneOffset.UTC), (task, delay) -> task.run());
+        Fake bed = new Fake(Locale.US, "lobby");
+        b.noticeOnce(bed.player);
+        assertTrue(bed.chat.isEmpty());
         // a world is not the lobby: nothing scheduled
         p.at = "sbambapuncs";
         n.onPostConnect(new com.velocitypowered.api.event.player.ServerPostConnectEvent(p.player, null));
