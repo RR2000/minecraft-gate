@@ -32,8 +32,9 @@ other name all get the same entrance (login or waiting room, then the lobby). Wo
   right one.
 - Proxy, world and player status to the app every 30 seconds, without waking anything up.
 - Panel commands from the app's queue: lobby, kick, wake, sleep, backup now, admin messages (`say`: everyone, one
-  world, the lobby or one player, shown as `[Admin]` in gold, always plain text) and console commands on a running world
-  (`console`, through RCON; `stop`, `op`, `whitelist`, `save-off`... refused); operator on/off from the names.
+  world, the lobby or one player, shown as `[Admin]` in gold, always plain text), console commands on a running world
+  (`console`, through RCON; `stop`, `op`, `whitelist`, `save-off`... refused) and restarts for new world settings
+  (`settings_restart`, below "Restart for new settings"); operator on/off from the names.
 - The panel's **console**: chat, joins, leaves and moves (Velocity events, only for players past the login: never
   the waiting room or the login limbo, never commands) and the container logs of the proxy and the worlds (read
   through the socket-proxy) go to the app every 2 seconds. The app masks the addresses before writing anything.
@@ -213,6 +214,32 @@ A deploy that is about to restart the proxy warns the players first (ferraglia, 
 
 This part does not depend on the configuration: it works even when joining is closed.
 
+### Restart for new settings (holds)
+
+The owners of a world change its settings on minecraft-access's Settings page and choose "restart now" or "at the
+next restart"; ferraglia's settings agent on the host applies them (its README, "World settings"). The gate is the
+courier and the door, through files in its folder (`plugins/minecraft-gate/settings/`), so host and proxy need no
+network between them:
+
+- **Request**: the panel command `settings_restart` (`{"world", "mode": "now"|"next", "restart": <id>}`) writes
+  `settings/requests/<world>.json`, one compact line `{"world":"tbilisi","mode":"now","restart":5,"at":"<UTC
+  instant>"}`, atomically; a newer request for the same world replaces it. The host takes it and removes it when done.
+- **Hold**: `settings/holds/<world>` (one line, the time it was written). A world is on hold while the file exists and
+  was modified less than **15 minutes** ago: the host touches it to extend while it works. Written by the gate for
+  `now` (at once, with the request) and by the host for `next` (when the world sleeps, while it applies); removed by
+  the host once the new settings are in place. A file older than 15 minutes (a host that never answered) is removed
+  here, with a warning in the log.
+- **While on hold**: the players of the world are sent to the lobby with "This world is restarting to apply new
+  settings: it is back in a few minutes" (Italian: "Questo mondo si sta riavviando per applicare le nuove
+  impostazioni: torna tra qualche minuto"); without a lobby, the same text as disconnect screen. A join to the world
+  (`/worlds`, `/server`) is refused with the same text in `ServerPreConnect`, after the gate's own check and before
+  AutoStopper, so the world is never woken with the old settings; a first connection aimed at it goes to the lobby.
+  The file is checked at every join, so a hold written by the host counts at once; every second the folder is scanned
+  for holds that appeared (their players moved out) or went away. Log lines: `world <w> on hold (new settings)` and
+  `world <w> released`. The world menu shows the world as "restarting: new settings".
+- The answer to the panel: `on hold, N players moved to the lobby; handed to the host` (`now`) or `handed to the host
+  (at the next restart)` (`next`). How the settings got in (or why not) the host tells the app itself.
+
 ## Installation
 
 Download the jar from a release (fixed version, with its SHA256), e.g. in the `PLUGINS` variable of
@@ -295,7 +322,8 @@ Files in the plugin folder (`plugins/minecraft-gate/`): `whitelist-cache.json` (
 the version whose password is already in LibreLogin and the operator flag already applied: never hashes) and `pending-ops.json` (operator changes
 for sleeping worlds, applied when they wake up), `logs-cursor.json` (time of the last container log line sent, per
 container), `wake-times.json` (the last 5 wake durations per world, for the estimate), `last-worlds.json` (the world
-menu) and, only for a moment during a deploy, `update-notice` and `update-notice.done` (restart notice, above).
+menu), `settings/requests/<world>.json` and `settings/holds/<world>` (restart for new settings, above) and, only for
+a moment during a deploy, `update-notice` and `update-notice.done` (restart notice, above).
 
 ## API contract (plugin -> minecraft-access)
 
@@ -327,7 +355,9 @@ is authoritative. How the plugin uses it:
   container runs), `say` (`target` `all`|`world`|`player`, `world` (a world or the lobby) or `name`, `text`: plain text, at most 256
   characters, `[Admin]` prefix; a player not online = failed), `console` (`world`, `command`: through RCON on a
   running world, the answer as message; refused words: stop, restart, reload, rl, op, deop, whitelist, save-off,
-  save-on, ban-ip, pardon-ip). `say` and `console` older than 2 minutes are refused (failed, not run).
+  save-on, ban-ip, pardon-ip), `settings_restart` (`world`, `mode` `now`|`next`, `restart` id: the request file for
+  the host and, with `now`, the hold; see "Restart for new settings"). `say` and `console` older than 2 minutes are
+  refused (failed, not run).
   A command handed out again (result not delivered) gets the stored result, it is not run twice.
 - **`POST /status`** every `MC_GATE_WORLDS_SECONDS`: `{"proxy": {"version"}, "worlds": [{"name", "status", "version",
   "players"}], "online": [{"name", "world", "bedrock_id"}]}`; `bedrock_id` (Floodgate's UUID of the Xbox account)

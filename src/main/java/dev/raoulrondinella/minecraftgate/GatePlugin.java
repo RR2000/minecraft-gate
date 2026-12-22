@@ -7,6 +7,7 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.server.RegisteredServer;
 import dev.raoulrondinella.minecraftgate.runtime.ContainerRuntime;
 import dev.raoulrondinella.minecraftgate.runtime.DockerHttp;
 import org.slf4j.Logger;
@@ -90,7 +91,20 @@ public final class GatePlugin {
         SecurityEvents events = new SecurityEvents();
         gate = new Gate(this, server, log, cfg, client, cache, ll, events);
         ll.onWrongPassword(gate::onWrongPassword);
-        commands = new AdminCommands(server, log, cfg, runtime, client, gate, dataDir);
+        // restart for new settings (ferraglia's settings agent): files in settings/ of the plugin folder
+        WorldHolds holds = new WorldHolds(log, dataDir, cfg.worlds(), java.time.Clock.systemUTC(),
+                w -> server.getServer(w).map(RegisteredServer::getPlayersConnected).orElse(List.of()),
+                () -> server.getServer(cfg.lobbyServer()),
+                task -> server.getScheduler().buildTask(this, task).schedule(), gate.messages());
+        server.getEventManager().register(this, holds);
+        server.getScheduler().buildTask(this, () -> {
+            try {
+                holds.tick();
+            } catch (RuntimeException ex) {
+                log.warn("world holds: {}", ex.toString());
+            }
+        }).delay(1, TimeUnit.SECONDS).repeat(1, TimeUnit.SECONDS).schedule();
+        commands = new AdminCommands(server, log, cfg, runtime, client, gate, dataDir, holds);
         gate.onOperatorChange(commands::setOperator);
         WorldStatus status = new WorldStatus(server, log, cfg, runtime, client, commands::onWorldOnline);
         server.getEventManager().register(this, gate);
@@ -101,7 +115,8 @@ public final class GatePlugin {
         } catch (IOException ex) {
             log.warn("unreadable last worlds, starting empty: {}", ex.getMessage());
         }
-        WorldMenu menu = new WorldMenu(this, server, log, cfg, gate.bridge(), gate::mayPlay, lastWorlds, status::state);
+        WorldMenu menu = new WorldMenu(this, server, log, cfg, gate.bridge(), gate::mayPlay, lastWorlds,
+                holds.menuState(status::state));
         server.getEventManager().register(this, menu);
         server.getCommandManager().register(server.getCommandManager().metaBuilder("worlds").plugin(this).build(), menu);
         // a client on another Minecraft version than a world: a guide instead of "Outdated client" (and the server list

@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * Panel commands from the app's queue (GET /commands: lobby, kick, wake, sleep, backup, say, console), one at a time on a separate
+ * Panel commands from the app's queue (GET /commands: lobby, kick, wake, sleep, backup, say, console, settings_restart), one at a time on a separate
  * thread, result sent with POST /commands/{id}. Operator flags come with the names and are applied here too.
  * Docker: only inspect/start/stop of minecraft-* containers; operator and saves through RCON.
  */
@@ -60,6 +60,7 @@ final class AdminCommands {
     private final AccessClient client;
     private final Gate gate;
     private final Path opsFile;
+    private final WorldHolds holds;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "minecraft-gate-commands");
         t.setDaemon(true);
@@ -78,7 +79,7 @@ final class AdminCommands {
     private final Map<String, Map<String, Boolean>> pendingOps = new LinkedHashMap<>();
 
     AdminCommands(ProxyServer server, Logger log, GateConfig cfg, ContainerRuntime runtime, AccessClient client,
-                  Gate gate, Path dataDir) {
+                  Gate gate, Path dataDir, WorldHolds holds) {
         this.server = server;
         this.log = log;
         this.cfg = cfg;
@@ -86,6 +87,7 @@ final class AdminCommands {
         this.client = client;
         this.gate = gate;
         this.opsFile = dataDir.resolve("pending-ops.json");
+        this.holds = holds;
         loadOps();
     }
 
@@ -161,6 +163,9 @@ final class AdminCommands {
                 yield new Outcome(true, w + " stopped");
             }
             case "backup" -> backup(world(str(args, "world")));
+            // new settings for a world (minecraft-access's Settings page): the request for ferraglia's settings agent,
+            // and with mode now the hold (players to the lobby, no join, no wake) until the host is done
+            case "settings_restart" -> new Outcome(true, holds.handle(args));
             case "say" -> {
                 checkFresh(c);
                 yield say(args);

@@ -125,6 +125,20 @@ final class Messages {
                 : "<green><b>Approved!</b></green> <yellow>Type <aqua>/login <the password you chose></aqua></yellow>");
     }
 
+    /** A world on hold for new settings (WorldHolds): to the players moved out and to who tries to join it. */
+    Component settingsRestart(Player p) {
+        return mm(italian(p)
+                ? "<yellow>Questo mondo si sta riavviando per applicare le nuove impostazioni: torna tra qualche minuto.</yellow>"
+                : "<yellow>This world is restarting to apply new settings: it is back in a few minutes.</yellow>");
+    }
+
+    /** The same, as a disconnect screen (no lobby to go to). */
+    Component settingsRestartDisconnect(Player p) {
+        return Component.text(italian(p)
+                ? "Questo mondo si sta riavviando per applicare le nuove impostazioni: torna tra qualche minuto."
+                : "This world is restarting to apply new settings: it is back in a few minutes.");
+    }
+
     Component worldStopping(Player p) {
         return mm(italian(p) ? "<yellow>Il mondo va a dormire: ti riporto in lobby.</yellow>"
                 : "<yellow>This world is going to sleep: taking you back to the lobby.</yellow>");
@@ -529,7 +543,8 @@ final class Messages {
 
     private static String worldNote(boolean it, boolean last, String state) {
         String n = "asleep".equals(state) ? (it ? "dorme: lo sveglio io" : "asleep: I wake it up")
-                : "off".equals(state) ? (it ? "spento" : "off") : "";
+                : "off".equals(state) ? (it ? "spento" : "off")
+                : "restarting".equals(state) ? (it ? "si riavvia: nuove impostazioni" : "restarting: new settings") : "";
         if (last) {
             String l = it ? "l'ultimo in cui eri" : "your last world";
             n = n.isEmpty() ? l : l + ", " + n;

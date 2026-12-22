@@ -146,6 +146,11 @@ final class WakeProgress {
         if (!cfg.worlds().contains(world) || !mayPlay.test(p) || on(p, world)) {
             return;
         }
+        // refused or sent elsewhere by an earlier listener (a world on hold for new settings, WorldHolds): no wake
+        ServerPreConnectEvent.ServerResult r = e.getResult();
+        if (!r.isAllowed() || !r.getServer().map(s -> s.getServerInfo().getName().equals(world)).orElse(false)) {
+            return;
+        }
         Instant asked = Instant.now();
         server.getScheduler().buildTask(plugin, () -> recognise(p, world, asked))
                 .delay(RECOGNISE.toMillis(), TimeUnit.MILLISECONDS).schedule();
