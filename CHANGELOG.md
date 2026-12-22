@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.0
+
+- **A restart for new world settings, without waking the world with the old ones.** New panel command
+  `settings_restart` (`world`, `mode` `now`|`next`, `restart` id) from minecraft-access's Settings page: the gate
+  writes `settings/requests/<world>.json` in its folder for ferraglia's settings agent on the host, which applies the
+  new settings. With `now` the world is also put **on hold**: its players go to the lobby with "This world is
+  restarting to apply new settings: it is back in a few minutes" (Italian for Italian clients).
+- **On hold** = the file `settings/holds/<world>` exists and was touched less than 15 minutes ago (written by the
+  gate for `now`, by the host for `next` while the world sleeps; removed by the host when the settings are in place,
+  here when it is older). While a world is on hold, a join to it is refused with the same text before AutoStopper
+  sees it, so nothing wakes it; a first connection to it goes to the lobby. The world menu says "restarting: new
+  settings". No wake progress bar for a refused join.
+
 ## 1.8.0
 
 - **`/version` no longer says "latest" when Minecraft has a newer release.** Paper checks only its own stable

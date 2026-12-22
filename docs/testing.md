@@ -41,6 +41,13 @@ folder), then restarts the bench proxy: the player must see the countdown boss b
 read `players=1` from `update-notice.done`, and the disconnect must be the "Update in progress" screen, not Velocity's
 "Proxy shutting down".
 
+### Holds for new settings (1.9.0)
+
+Proved by unit tests only (`WorldHoldsTest`: request file and its replacement, hold fresh/expired by its time,
+expired file removed, the join decision, command checks, players moved or disconnected, texts in English and
+Italian) and by ferraglia's CI, which boots the real proxy with the jar and writes a hold. By Raoul's decision
+(22/12/2026) this change does not go through the develop bench.
+
 ## With a real client (Raoul)
 
 To do once the bench (or prod) is ready. You need an original Minecraft account and an offline client (or a second
